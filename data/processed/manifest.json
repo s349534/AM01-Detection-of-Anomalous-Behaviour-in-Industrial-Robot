@@ -2,8 +2,8 @@
   "chunk_size": 1024,
   "gap": "window",
   "mode": "interleaved",
-  "n_features": 86,
-  "normal_checksum": "655636f18360b5433d43447cc6da9883247abe6aa8473c3acd67ee737629cae0",
+  "n_features": 85,
+  "normal_checksum": "022bba749bc1df2f07e9e09c9b200a5387610b86c0ce3ba3468f607cfc98f53e",
   "normal_n_samples": 233792,
   "partitions": {
     "test_anomaly": {
@@ -53,9 +53,8 @@
       "val_anomaly": 0.5
     }
   },
-  "scaler_checksum": "204d1314f8a3d48413c4bbbb9fe9b1f06d43d468c9462d88622c5d0861853004",
+  "scaler_checksum": "383ecdb156fc4d4a816bba15875d61a14e4ad07ad60fbc413f4e48126b0ffb3e",
   "scaler_fit_max": [
-    31.0,
     305.620361328125,
     1.6039379835128784,
     50.09784698486328,
@@ -143,7 +142,6 @@
     180.24000549316406
   ],
   "scaler_fit_min": [
-    0.0,
     153.00628662109375,
     0.7375869750976562,
     49.90253448486328,
@@ -231,7 +229,7 @@
     180.24000549316406
   ],
   "scaler_fit_rows": 160352,
-  "slow_checksum": "d23d17b4ed0bbb0930f8be5cb6d0998e2be3ea95cf8a83c1d39bf6e3367a15c1",
+  "slow_checksum": "f317aee07bd1d2d69177020190c0634799c4d55328f6daefde36279bb620d0ad",
   "slow_n_samples": 41538,
   "stride_multipliers": {
     "test_anomaly": 0.5,
@@ -240,7 +238,7 @@
     "val_anomaly": 0.5,
     "val_normal": 0.5
   },
-  "timestamp": "2026-11-10T16:22:31.745060",
+  "timestamp": "2026-11-30T10:56:20.978025",
   "version": "1.0",
   "window_size": 32
 }

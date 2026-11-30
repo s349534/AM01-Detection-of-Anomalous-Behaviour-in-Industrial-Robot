@@ -98,12 +98,14 @@ def load_kuka_data(
 
     # After dropping anomaly, both have 86 columns:
     # action (0) + 85 numerical features (1-85)
-    # col_names has 87 names: action (0) + 85 numerical (1-85) + anomaly (86)
-    selected_col_names = col_names[: normal.shape[1]]
+    # Drop the action channel to match colleague's preprocessing (85 features)
+    normal = normal[:, 1:]
+    slow = slow[:, 1:]
+    selected_col_names = col_names[1 : normal.shape[1] + 1]
 
     logger.info(
-        "Final features: %d total (1 action + %d numerical)",
-        normal.shape[1], normal.shape[1] - 1,
+        "Final features: %d (action dropped)",
+        normal.shape[1],
     )
 
     return (
