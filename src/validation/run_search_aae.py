@@ -37,9 +37,11 @@ VALIDATION_SEEDS = [7, 42, 123]
 CSV_COLUMNS = [
     "run_id",
     "config_id",
+    "adversarial_mode",
     "reconstruction_weight",
     "adversarial_weight",
     "discriminator_hidden_layers",
+    "val_roc_auc",
     "best_val_pr_auc",
     "best_val_f1",
     "best_epoch",
@@ -229,13 +231,13 @@ def run_search(
                 write_result_row_csv(output_csv, result, write_header=write_header)
                 write_header = False  # header written after first row
                 logger.info(
-                    "  [Config %d, Seed %d] -> recon_w=%.2f adv_w=%.3f pr_auc=%.4f f1=%.4f time=%.1fs",
+                    "  [Config %d, Seed %d] -> recon_w=%.2f adv_w=%.4f pr_auc=%.4f roc_auc=%.4f time=%.1fs",
                     config_id,
                     val_seed,
                     result["reconstruction_weight"],
                     result["adversarial_weight"],
                     result["best_val_pr_auc"],
-                    result["best_val_f1"],
+                    result["val_roc_auc"],
                     result["train_time_sec"],
                 )
 
@@ -247,6 +249,7 @@ def run_search(
                     "reconstruction_weight": sample.get("training.reconstruction_weight", ""),
                     "adversarial_weight": sample.get("training.adversarial_weight", ""),
                     "discriminator_hidden_layers": "[16, 8]",  # fixed value
+                    "val_roc_auc": -1.0,
                     "best_val_pr_auc": -1.0,     # sentinel for failure
                     "best_val_f1": -1.0,
                     "best_epoch": 0,

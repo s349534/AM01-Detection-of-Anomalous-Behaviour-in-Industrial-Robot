@@ -130,7 +130,10 @@ def load_results_csv(csv_path: Path, is_aae: bool = False) -> list[dict[str, Any
                     n_failed += 1
                     continue
                 row_data["best_val_pr_auc"] = pr_auc
-                row_data["best_val_f1"] = float(row_data.get("best_val_f1", 0.0))
+                row_data["best_val_f1"] = float(row_data.get("best_val_f1") or 0.0)
+                # val_roc_auc is present in newer CSVs; older ones lack it -> 0.0
+                roc_raw = row_data.get("val_roc_auc")
+                row_data["val_roc_auc"] = float(roc_raw) if roc_raw not in (None, "") else 0.0
             else:
                 row_data["W"] = int(row_data["W"])
                 row_data["latent_dim"] = int(row_data["latent_dim"])

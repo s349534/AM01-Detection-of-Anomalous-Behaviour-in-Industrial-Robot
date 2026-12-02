@@ -1,6 +1,6 @@
 model:
   name: adversarial_autoencoder
-  input_dim: 86
+  input_dim: 85
   encoding_dim: 32
   latent_dim: 16
   encoder:
@@ -22,7 +22,7 @@ model:
 training:
   batch_size: 256
   epochs: 300
-  validation_epochs: 150
+  validation_epochs: 300
   learning_rate: 0.001
   weight_decay: 0.0001
   beta1: 0.5
@@ -30,11 +30,11 @@ training:
   num_workers: 4
   adversarial_weight: 0.1
   reconstruction_weight: 1.0
-  loss: mae
-  reconstruction_metric: mae
+  loss: mse
+  reconstruction_metric: mse
   early_stopping:
-    patience: 15
-    min_delta: 0.001
+    patience: 25
+    min_delta: 1.0e-05
   train_split: 0.7
   val_split: 0.15
   slow_val_split: 0.5
@@ -64,3 +64,22 @@ data:
       test_normal: 0.5
       val_anomaly: 0.5
       test_anomaly: 0.5
+aae:
+  training:
+    reconstruction_weight: 1.0
+    # placeholder: overwritten by `analyze_results --aae` with the validated value
+    adversarial_weight: 0.01
+    discriminator_updates_per_gen: 1
+    discriminator_lr_factor: 0.1
+  discriminator:
+    # output: discriminator on windows (real x vs reconstruction x_hat), hinge loss
+    # latent: Makhzani prior-matching discriminator on z (previous version)
+    mode: output
+    conv_channels:
+    - 32
+    - 64
+    - 128
+    hidden_layers:
+    - 16
+    - 8
+    activation: leaky_relu

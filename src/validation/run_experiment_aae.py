@@ -91,10 +91,10 @@ def train_and_evaluate_aae(
     batch_size = int(get_param(config, "training.batch_size", 256))
     # Use validation_epochs from config; CLI max_val_epochs overrides if provided
     val_epochs_cfg = get_param(config, "training.validation_epochs", None)
-    if val_epochs_cfg is not None:
-        epochs = int(val_epochs_cfg)
-    elif max_val_epochs is not None:
+    if max_val_epochs is not None:
         epochs = int(max_val_epochs)
+    elif val_epochs_cfg is not None:
+        epochs = int(val_epochs_cfg)
     else:
         raise ValueError("training.validation_epochs not set in config and --max-val-epochs not provided")
     lr = float(get_param(config, "training.learning_rate", 1e-3))
@@ -103,12 +103,16 @@ def train_and_evaluate_aae(
         get_param(config, "training.early_stopping.patience", 10)
     )
     min_delta = float(get_param(config, "training.early_stopping.min_delta", 1e-4))
+    # Search samples write training.*; fall back to the validated aae.training.*
     reconstruction_weight = float(
-        get_param(config, "training.reconstruction_weight", 1.0)
+        get_param(config, "training.reconstruction_weight",
+                  get_param(config, "aae.training.reconstruction_weight", 1.0))
     )
     adversarial_weight = float(
-        get_param(config, "training.adversarial_weight", 0.1)
+        get_param(config, "training.adversarial_weight",
+                  get_param(config, "aae.training.adversarial_weight", 0.01))
     )
+    adversarial_mode = str(get_param(config, "aae.discriminator.mode", "latent"))
     disc_updates_per_gen = int(
         get_param(config, "training.discriminator_updates_per_gen", 1)
     )
@@ -123,9 +127,9 @@ def train_and_evaluate_aae(
     metric = str(get_param(config, "training.reconstruction_metric", "mae"))
 
     logger.info(
-        "AAE Run %d (seed=%d): W=%d, latent_dim=%d, disc_hidden=%s, recon_w=%.2f, adv_w=%.3f, disc_lr_factor=%.6g, epochs=%d",
-        run_id, seed, window_size, latent_dim, list(disc_hidden),
-        reconstruction_weight, adversarial_weight, disc_lr_factor, epochs,
+        "AAE Run %d (seed=%d): mode=%s, W=%d, latent_dim=%d, disc_hidden=%s, recon_w=%.2f, adv_w=%.4f, disc_lr_factor=%.6g, epochs=%d, metric=%s",
+        run_id, seed, adversarial_mode, window_size, latent_dim, list(disc_hidden),
+        reconstruction_weight, adversarial_weight, disc_lr_factor, epochs, metric,
     )
 
     # --- Build dataloaders (train, val_normal, val_anomaly) ---
@@ -164,7 +168,7 @@ def train_and_evaluate_aae(
         metric=metric,
     )
     train_time_sec = time.time() - start_time
-    best_epoch = len(history["val_loss"]) if history else 0
+    best_epoch = int(history.get("best_epoch", len(history["val_loss"]))) if history else 0
 
     # --- Compute validation AUC (val_normal + val_anomaly) ---
     val_normal_errors = compute_errors_on_loader(model, val_normal_loader, dev, metric=metric)
@@ -188,6 +192,7 @@ def train_and_evaluate_aae(
         "run_id": run_id,
         "reconstruction_weight": round(reconstruction_weight, 6),
         "adversarial_weight": round(adversarial_weight, 6),
+        "adversarial_mode": adversarial_mode,
         "discriminator_hidden_layers": str(list(disc_hidden)),
         "val_roc_auc": round(val_roc_auc, 6),
         "val_pr_auc": round(val_pr_auc, 6),

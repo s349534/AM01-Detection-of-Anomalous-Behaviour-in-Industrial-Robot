@@ -153,7 +153,7 @@ def train_single_seed(
         metric=metric,
     )
     train_time_sec = time.time() - start_time
-    best_epoch = len(history["val_loss"]) if history else 0
+    best_epoch = int(history.get("best_epoch", len(history["val_loss"]))) if history else 0
 
     # --- Validation AUC for model selection ---
     val_normal_errors = compute_errors_on_loader(model, val_normal_loader, dev, metric=metric)

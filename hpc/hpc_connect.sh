@@ -526,7 +526,7 @@ EOFSRIPT
                 "${PROJECT_ROOT}/reports/tables/" 2>/dev/null || true
         done
         # Checkpoints
-        for f in ae_baseline.pth ae_baseline_seed*.pth aae_final.pth; do
+        for f in ae_baseline.pth ae_baseline_seed*.pth aae_final.pth aae_final_seed*.pth; do
             scp "$(ssh_target):~/am01_project/reports/checkpoints/${f}" \
                 "${PROJECT_ROOT}/reports/checkpoints/" 2>/dev/null || true
         done

@@ -2,7 +2,7 @@
 #
 # slurm_ae_search.sh — SLURM batch job for AE hyperparameter validation search (§4.8.5/§4.8.6)
 #
-# Runs the exhaustive search (all 50 combinations) or random subset over the vanilla Autoencoder, then analyzes results.
+# Runs the exhaustive search (all 9 combinations: W x latent_dim) or random subset over the vanilla Autoencoder, then analyzes results.
 # All artefacts (CSV + YAML + plots + log) are written to reports/ and synced back
 # to $HOME/am01_project/ so hpc_connect.sh batch can fetch them to your machine.
 #
@@ -18,7 +18,7 @@
 #SBATCH --ntasks-per-node=1          # 1 task = 1 processo Python (NO MPI)
 #SBATCH --cpus-per-task=6            # 6 core per quel task (1 main + 4 worker + 1 margine)
 #SBATCH --gres=gpu:1
-#SBATCH --time=04:30:00              # 4.5h: 50 configs × 3 seeds = 150 runs con num_workers=4
+#SBATCH --time=04:30:00              # 4.5h: 9 configs × 3 seeds = 27 runs (max 300 epochs each)
 #SBATCH --mem=64GB
 #SBATCH --output=logs/%x_%j.log
 #SBATCH --error=logs/%x_%j.log
@@ -42,12 +42,14 @@ export UV_NO_SYNC=1
 # Resolve N_ITER / MAX_VAL_EPOCHS from env (with defaults)
 # N_ITER: if not set, runs exhaustive search (all combinations)
 N_ITER="${N_ITER:-}"
-MAX_VAL_EPOCHS="${MAX_VAL_EPOCHS:-50}"
+# MAX_VAL_EPOCHS: if not set, uses training.validation_epochs from the params YAML
+# (same epoch budget as the final training -> coherent model selection)
+MAX_VAL_EPOCHS="${MAX_VAL_EPOCHS:-}"
 
 echo "=== SLURM job started: $(date) ==="
 echo "Job ID: ${SLURM_JOB_ID:-unknown}"
 echo "N_ITER: ${N_ITER:-exhaustive}"
-echo "MAX_VAL_EPOCHS: ${MAX_VAL_EPOCHS}"
+echo "MAX_VAL_EPOCHS: ${MAX_VAL_EPOCHS:-from config (training.validation_epochs)}"
 
 # ── Working directory on scratch ────────────────────────────────────────────
 SCRATCH_DIR="${SCRATCH:-${HOME}/scratch}"
@@ -127,12 +129,15 @@ uv run python -m src.data.preprocessing --config config/params.yaml
 # Build command args for run_search_ae
 # --seed is for ParameterSampler sampling only; training seeds are fixed: [7, 42, 123]
 # (--val-seeds) per config (§4.8.6)
-SEARCH_ARGS=("--seed" "42" "--max-val-epochs" "${MAX_VAL_EPOCHS}" "--no-resume")
+SEARCH_ARGS=("--seed" "42" "--no-resume")
+if [[ -n "${MAX_VAL_EPOCHS}" ]]; then
+    SEARCH_ARGS+=("--max-val-epochs" "${MAX_VAL_EPOCHS}")
+fi
 if [[ -n "${N_ITER}" ]]; then
     SEARCH_ARGS+=("--n-iter" "${N_ITER}")
-    echo "=== Phase 3.1: AE validation search (random ${N_ITER} configs × 3 seeds, max ${MAX_VAL_EPOCHS} epochs) ==="
+    echo "=== Phase 3.1: AE validation search (random ${N_ITER} configs × 3 seeds) ==="
 else
-    echo "=== Phase 3.1: AE validation search (EXHAUSTIVE - all 20 configs × 3 seeds = 60 runs, max ${MAX_VAL_EPOCHS} epochs) ==="
+    echo "=== Phase 3.1: AE validation search (EXHAUSTIVE - 9 configs × 3 seeds = 27 runs) ==="
 fi
 
 uv run python -m src.validation.run_search_ae "${SEARCH_ARGS[@]}"

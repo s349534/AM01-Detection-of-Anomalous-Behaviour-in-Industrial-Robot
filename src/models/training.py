@@ -239,7 +239,9 @@ def fit_autoencoder(
     best_val_loss = float("inf")
     patience_counter = 0
     best_epoch = 0
-    best_state = model.state_dict()  # always track best weights in memory
+    # deepcopy is required: state_dict() returns references to the live tensors,
+    # so without a copy "restoring the best weights" would restore the LAST epoch.
+    best_state = copy.deepcopy(model.state_dict())
     history: dict[str, Any] = {"train_loss": [], "val_loss": [], "best_epoch": 0}
 
     logger.info("Starting SequenceAutoencoder training on %s (%d epochs)", dev, epochs)
@@ -264,7 +266,7 @@ def fit_autoencoder(
             best_val_loss = val_loss
             best_epoch = epoch
             patience_counter = 0
-            best_state = model.state_dict()
+            best_state = copy.deepcopy(model.state_dict())
         else:
             patience_counter += 1
             if patience_counter >= patience:

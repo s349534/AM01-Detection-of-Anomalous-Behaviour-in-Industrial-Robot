@@ -120,10 +120,10 @@ def train_and_evaluate_ae(
     batch_size = int(get_param(config, "training.batch_size", 256))
     # Use validation_epochs from config; CLI max_val_epochs overrides if provided
     val_epochs_cfg = get_param(config, "training.validation_epochs", None)
-    if val_epochs_cfg is not None:
-        epochs = int(val_epochs_cfg)
-    elif max_val_epochs is not None:
+    if max_val_epochs is not None:
         epochs = int(max_val_epochs)
+    elif val_epochs_cfg is not None:
+        epochs = int(val_epochs_cfg)
     else:
         raise ValueError("training.validation_epochs not set in config and --max-val-epochs not provided")
     lr = float(get_param(config, "training.learning_rate", 1e-3))

@@ -2,11 +2,12 @@
 #
 # slurm_aae_train.sh — SLURM batch job for final AAE training (§4.2)
 #
-# Runs the final training with validated hyperparameters across 3 seeds,
+# Runs the final training with validated hyperparameters across 7 seeds
+# (same seeds as slurm_ae_train.sh -> paired AE vs AAE comparison),
 # saves the AAE checkpoint, and writes aae_final_metrics.csv.
 #
 # Usage:
-#   SEEDS="42 123 7" ./hpc_connect.sh batch hpc/slurm_aae_train.sh
+#   SEEDS="42 123 7 5 17 99 2024" ./hpc_connect.sh batch hpc/slurm_aae_train.sh
 # ==============================================================================
 
 # ── SLURM Directives ────────────────────────────────────────────────────────
@@ -29,6 +30,8 @@ module load cuda 2>/dev/null || true
 export OMP_NUM_THREADS=4
 export PYTHONUNBUFFERED=1
 export SCRATCH_PROJECT="am01"
+# Keep `uv run` from re-syncing/building the project (no PyPI access on the cluster)
+export UV_NO_SYNC=1
 export PATH="/share/apps/miniconda3/bin:$HOME/.local/bin:$PATH"
 
 echo "Allocated GPU (SLURM GRES): CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-unset}"
@@ -68,15 +71,14 @@ if command -v uv &>/dev/null; then
     uv sync --frozen --no-install-project --quiet
 fi
 
-# ── Ensure preprocessed data exists ──────────────────────────────────────────
-if [[ ! -f "data/processed/normal_scaled.npy" ]]; then
-    echo "data/processed/normal_scaled.npy not found — running preprocessing on compute node..."
-    uv run python -m src.data.preprocessing --config config/params_validated.yaml
-fi
+# ── Preprocessing (always, like slurm_ae_train.sh) ───────────────────────────
+# data/processed/ on scratch may be stale (e.g. 86-feature version): regenerate it
+# so AE and AAE are trained on exactly the same preprocessed data.
+uv run python -m src.data.preprocessing --config config/params_validated.yaml
 
 # ── Phase 4.2: Final AAE training with validated HPs (3 seeds) ──────────────
-echo "=== Phase 4.2: Final AAE training (3 seeds) ==="
-SEEDS="${SEEDS:-42 123 7}"
+SEEDS="${SEEDS:-42 123 7 5 17 99 2024}"
+echo "=== Phase 4.2: Final AAE training (seeds=${SEEDS}) ==="
 uv run python -m src.models.train_aae \
     --config config/params_validated.yaml \
     --seeds ${SEEDS}

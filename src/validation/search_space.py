@@ -81,26 +81,18 @@ def merge_search_sample(
 def get_search_space_aae() -> dict[str, Any]:
     """Search space for adversarial autoencoder validation (§4.8.3 + §4.1).
 
-    AE-derived HPs (``W``, ``latent_dim``, ``encoder_channels``) are **fixed**
-    to ``HP_AE_best`` and not re-validated.  Only AAE-specific HPs are searched:
+    AE-derived HPs (``W``, ``latent_dim``, encoder architecture) are **fixed**
+    to ``HP_AE_best`` and not re-validated: the AAE differs from the AE only by
+    the adversarial term (discriminator mode set in ``aae.discriminator.mode``).
 
-    1. ``training.reconstruction_weight`` — MSE loss multiplier
-    2. ``training.adversarial_weight``    — BCE loss multiplier
+    Only the adversarial weight is searched. ``reconstruction_weight`` is fixed
+    to 1.0: with Adam, rescaling the whole loss is (almost) invariant, so only
+    the ratio ``adversarial_weight / reconstruction_weight`` matters and
+    searching both would be redundant.
 
-    Discriminator hidden layers are FIXED to [16, 8] (validated best from prior runs)
-    and not included in the search space.
-
-    Grid = 5 × 6 = 30 combos; all run exhaustively per validation run.
-
-    Notes
-    -----
-    - Adversarial weight range explores below current best (0.01) to test if
-      performance continues improving, and includes higher values (0.1, 0.2) to
-      confirm the cliff observed at >=0.05. Log-scale spacing for lower values.
-    - Reconstruction weight range is denser in the optimal zone (0.7-1.4) identified
-      from prior validation results.
+    Grid = 1 x 4 = 4 configs (x 3 validation seeds = 12 runs).
     """
     return {
-        "training.reconstruction_weight": [0.5, 0.7, 0.9, 1.1, 1.4],
-        "training.adversarial_weight": [0.001, 0.005, 0.01, 0.02, 0.1, 0.2],
+        "training.reconstruction_weight": [1.0],
+        "training.adversarial_weight": [0.001, 0.003, 0.01, 0.03],
     }

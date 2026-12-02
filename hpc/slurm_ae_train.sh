@@ -2,11 +2,12 @@
 #
 # slurm_ae_train.sh — SLURM batch job for final AE training (§3.2)
 #
-# Runs the final training with validated hyperparameters across 3 seeds,
+# Runs the final training with validated hyperparameters across 7 seeds
+# (same seeds as slurm_aae_train.sh -> paired AE vs AAE comparison),
 # saves the baseline checkpoint, and writes ae_final_metrics.csv.
 #
 # Usage:
-#   SEEDS="42 123 7" ./hpc_connect.sh batch hpc/slurm_ae_train.sh
+#   SEEDS="42 123 7 5 17 99 2024" ./hpc_connect.sh batch hpc/slurm_ae_train.sh
 # ==============================================================================
 
 # ── SLURM Directives ────────────────────────────────────────────────────────
@@ -108,7 +109,7 @@ print(f"ColumnNames: {cols.shape}")
 uv run python -m src.data.preprocessing --config config/params_validated.yaml
 
 # Resolve SEEDS default BEFORE first use (fixes "unbound variable" error)
-SEEDS="${SEEDS:-42 123 7}"
+SEEDS="${SEEDS:-42 123 7 5 17 99 2024}"
 MAX_EPOCHS="${MAX_EPOCHS:-}"
 
 echo "=== Phase 3.2: Final AE training (seeds=${SEEDS}) ==="
