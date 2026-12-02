@@ -238,7 +238,7 @@
     "val_anomaly": 0.5,
     "val_normal": 0.5
   },
-  "timestamp": "2026-12-02T19:34:19.848445",
+  "timestamp": "2026-12-02T22:58:12.702051",
   "version": "1.0",
   "window_size": 32
 }

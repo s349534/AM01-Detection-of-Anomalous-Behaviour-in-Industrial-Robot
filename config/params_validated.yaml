@@ -93,3 +93,5 @@ aae:
     - 16
     - 8
     activation: leaky_relu
+  data:
+    window_size: 64
