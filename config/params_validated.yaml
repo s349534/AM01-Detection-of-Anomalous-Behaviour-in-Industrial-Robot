@@ -23,7 +23,7 @@ data:
   normal_data_path: data/raw/KukaNormal.npy
   slow_data_path: data/raw/KukaSlow.npy
   column_names_path: data/raw/KukaColumnNames.npy
-  window_size: 64
+  window_size: 32
   normalization: minmax
   clip_out_of_range: true
   augmentation: false
@@ -47,7 +47,7 @@ data:
       test_anomaly: 0.5
 model:
   input_dim: 85
-  latent_dim: 16
+  latent_dim: 8
   encoder:
     conv_channels:
     - 64
@@ -76,7 +76,6 @@ training:
   train_split: 0.7
   val_split: 0.15
   slow_val_split: 0.5
-  # gradient clipping (max L2 norm), applied identically to AE and AAE
   grad_clip: 1.0
 aae:
   training:
