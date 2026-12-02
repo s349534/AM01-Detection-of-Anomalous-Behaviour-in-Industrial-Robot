@@ -402,7 +402,7 @@ cmd_batch() {
     local jid
     # Propagate env vars to the SLURM job
     local sbatch_env=""
-    for _v in N_ITER MAX_VAL_EPOCHS SEEDS MAX_EPOCHS; do
+    for _v in N_ITER MAX_VAL_EPOCHS SEEDS MAX_EPOCHS AAE_GRID; do
         if [[ -n "${!_v:-}" ]]; then
             sbatch_env="${sbatch_env} ${_v}='${!_v}'"
         fi
