@@ -78,7 +78,7 @@ def merge_search_sample(
     return config
 
 
-def get_search_space_aae() -> dict[str, Any]:
+def get_search_space_aae(grid: str = "base") -> dict[str, Any]:
     """Search space for adversarial autoencoder validation (§4.8.3 + §4.1).
 
     AE-derived HPs (``W``, ``latent_dim``, encoder architecture) are **fixed**
@@ -90,9 +90,20 @@ def get_search_space_aae() -> dict[str, Any]:
     the ratio ``adversarial_weight / reconstruction_weight`` matters and
     searching both would be redundant.
 
-    Grid = 1 x 4 = 4 configs (x 3 validation seeds = 12 runs).
+    Grids
+    -----
+    - ``"base"``:     1 x 4 = 4 configs (x 3 validation seeds = 12 runs).
+    - ``"extended"``: also searches the discriminator speed
+      (``aae.training.discriminator_lr_factor`` in {0.1, 0.5}, i.e.
+      lr_D = factor * lr_G): 4 x 2 = 8 configs (24 runs). Still fewer configs
+      than the AE grid (9), so the AAE does not get more tuning than the AE.
     """
-    return {
+    space: dict[str, Any] = {
         "training.reconstruction_weight": [1.0],
         "training.adversarial_weight": [0.001, 0.003, 0.01, 0.03],
     }
+    if grid == "extended":
+        space["aae.training.discriminator_lr_factor"] = [0.1, 0.5]
+    elif grid != "base":
+        raise ValueError(f"Unknown AAE grid '{grid}' (expected 'base' or 'extended')")
+    return space

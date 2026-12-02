@@ -9,6 +9,7 @@
 # Customize --n-iter and --max-val-epochs below, or pass via env:
 #   MAX_VAL_EPOCHS=50 ./hpc_connect.sh batch hpc/slurm_aae_search.sh            # exhaustive (default)
 #   N_ITER=15 MAX_VAL_EPOCHS=50 ./hpc_connect.sh batch hpc/slurm_aae_search.sh # random subset
+#   AAE_GRID=extended ./hpc_connect.sh batch hpc/slurm_aae_search.sh           # 8 configs (adv_w x lr_D factor)
 # ==============================================================================
 
 # ── SLURM Directives ────────────────────────────────────────────────────────
@@ -41,6 +42,8 @@ echo "Allocated GPU (SLURM GRES): CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-u
 # Resolve N_ITER / MAX_VAL_EPOCHS from env (with defaults)
 # N_ITER: if not set, runs exhaustive search (all 30 combinations)
 N_ITER="${N_ITER:-}"
+# AAE_GRID: base (4 configs, default) | extended (8 configs: adv_w x discriminator lr factor)
+AAE_GRID="${AAE_GRID:-base}"
 # MAX_VAL_EPOCHS: if not set, uses training.validation_epochs from the params YAML
 # (same epoch budget as the final training -> coherent model selection)
 MAX_VAL_EPOCHS="${MAX_VAL_EPOCHS:-}"
@@ -48,6 +51,7 @@ MAX_VAL_EPOCHS="${MAX_VAL_EPOCHS:-}"
 echo "=== SLURM job started: $(date) ==="
 echo "Job ID: ${SLURM_JOB_ID:-unknown}"
 echo "N_ITER: ${N_ITER:-exhaustive}"
+echo "AAE_GRID: ${AAE_GRID}"
 echo "MAX_VAL_EPOCHS: ${MAX_VAL_EPOCHS:-from config (training.validation_epochs)}"
 
 # ── Working directory on scratch ────────────────────────────────────────────
@@ -128,7 +132,7 @@ uv run python -m src.data.preprocessing --config config/params_validated.yaml
 # Build command args for run_search_aae
 # --seed is for ParameterSampler sampling only; training seeds are fixed: [7, 42, 123]
 # (--val-seeds) per config (§4.8.6)
-SEARCH_ARGS=("--seed" "42" "--no-resume")
+SEARCH_ARGS=("--seed" "42" "--no-resume" "--grid" "${AAE_GRID}")
 if [[ -n "${MAX_VAL_EPOCHS}" ]]; then
     SEARCH_ARGS+=("--max-val-epochs" "${MAX_VAL_EPOCHS}")
 fi
@@ -136,7 +140,7 @@ if [[ -n "${N_ITER}" ]]; then
     SEARCH_ARGS+=("--n-iter" "${N_ITER}")
     echo "=== Phase 4.1: AAE validation search (random ${N_ITER} configs × 3 seeds) ==="
 else
-    echo "=== Phase 4.1: AAE validation search (EXHAUSTIVE - 4 configs × 3 seeds = 12 runs) ==="
+    echo "=== Phase 4.1: AAE validation search (EXHAUSTIVE, grid=${AAE_GRID}: base = 4 configs x 3 seeds, extended = 8 configs x 3 seeds) ==="
 fi
 
 uv run python -m src.validation.run_search_aae "${SEARCH_ARGS[@]}"

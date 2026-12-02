@@ -65,6 +65,7 @@ class AggregatedConfigAAE:
     mean_train_time_sec: float
     n_seeds: int
     seeds: list[int]
+    discriminator_lr_factor: float | None = None
 
 
 def get_default_results_path(config: dict, is_aae: bool = False) -> Path:
@@ -124,6 +125,9 @@ def load_results_csv(csv_path: Path, is_aae: bool = False) -> list[dict[str, Any
             if is_aae:
                 row_data["reconstruction_weight"] = float(row_data["reconstruction_weight"])
                 row_data["adversarial_weight"] = float(row_data["adversarial_weight"])
+                # discriminator_lr_factor exists only in newer CSVs (extended grid)
+                lr_raw = row_data.get("discriminator_lr_factor")
+                row_data["discriminator_lr_factor"] = float(lr_raw) if lr_raw not in (None, "") else None
                 row_data["discriminator_hidden_layers"] = str(row_data["discriminator_hidden_layers"])
                 pr_auc = float(row_data["best_val_pr_auc"])
                 if not math.isfinite(pr_auc) or pr_auc < 0:
@@ -235,6 +239,7 @@ def aggregate_by_config_aae(rows: list[dict[str, Any]]) -> list[AggregatedConfig
             key = (
                 r["reconstruction_weight"],
                 r["adversarial_weight"],
+                r.get("discriminator_lr_factor"),
                 str(r["discriminator_hidden_layers"]),
             )
         groups.setdefault(key, []).append(r)
@@ -271,6 +276,7 @@ def aggregate_by_config_aae(rows: list[dict[str, Any]]) -> list[AggregatedConfig
                 mean_train_time_sec=float(np.mean(times)),
                 n_seeds=n,
                 seeds=seeds,
+                discriminator_lr_factor=first.get("discriminator_lr_factor"),
             )
         )
     return aggregated
@@ -380,6 +386,9 @@ def generate_sensitivity_plots_aae(
         ("discriminator_hidden_layers", "aae_discriminator_hidden_layers",
          "Sensitivity to Discriminator Hidden Layers", "Hidden Layers"),
     ]
+    if any(r.get("discriminator_lr_factor") is not None for r in rows):
+        specs.append(("discriminator_lr_factor", "aae_discriminator_lr_factor",
+                      "Sensitivity to Discriminator LR Factor", "lr_D / lr_G"))
 
     for hparam_col, suffix, title, xlabel in specs:
         groups: dict[Any, list[float]] = {}
@@ -465,6 +474,8 @@ def write_validated_params_aae(
         validated["aae"]["training"]["reconstruction_weight"] = float(best.reconstruction_weight)
         validated["aae"]["training"]["adversarial_weight"] = float(best.adversarial_weight)
         validated["aae"]["discriminator"]["hidden_layers"] = list(best.discriminator_hidden_layers)
+        if best.discriminator_lr_factor is not None:
+            validated["aae"]["training"]["discriminator_lr_factor"] = float(best.discriminator_lr_factor)
     else:
         validated["aae"]["training"]["reconstruction_weight"] = float(best["reconstruction_weight"])
         validated["aae"]["training"]["adversarial_weight"] = float(best["adversarial_weight"])
@@ -519,16 +530,17 @@ def run_analysis(
         for agg in aggregated_aae:
             flag = " <-- BEST" if agg == best_aae else ""
             logger.info(
-                "  Config %2d | recon_w=%.2f adv_w=%.3f disc=%-12s | pr_auc=%.4f +/- %.4f | epoch=%.1f%s",
-                agg.config_id, agg.reconstruction_weight, agg.adversarial_weight,
-                str(agg.discriminator_hidden_layers), agg.mean_val_pr_auc, agg.std_val_pr_auc,
+                "  Config %2d | adv_w=%.4f lr_D_factor=%s | pr_auc=%.4f +/- %.4f | roc_auc=%.4f +/- %.4f | epoch=%.1f%s",
+                agg.config_id, agg.adversarial_weight, agg.discriminator_lr_factor,
+                agg.mean_val_pr_auc, agg.std_val_pr_auc,
+                agg.mean_val_roc_auc, agg.std_val_roc_auc,
                 agg.mean_best_epoch, flag,
             )
         logger.info("=" * 70)
         logger.info(
-            "HP_AAE_best: recon_w=%.2f, adv_w=%.3f, disc=%s | pr_auc=%.4f +/- %.4f",
-            best_aae.reconstruction_weight, best_aae.adversarial_weight,
-            best_aae.discriminator_hidden_layers, best_aae.mean_val_pr_auc,
+            "HP_AAE_best: adv_w=%.4f, lr_D_factor=%s | pr_auc=%.4f +/- %.4f",
+            best_aae.adversarial_weight, best_aae.discriminator_lr_factor,
+            best_aae.mean_val_pr_auc,
             best_aae.std_val_pr_auc,
         )
 

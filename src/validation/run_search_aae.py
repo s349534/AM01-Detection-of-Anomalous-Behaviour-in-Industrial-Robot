@@ -40,6 +40,7 @@ CSV_COLUMNS = [
     "adversarial_mode",
     "reconstruction_weight",
     "adversarial_weight",
+    "discriminator_lr_factor",
     "discriminator_hidden_layers",
     "val_roc_auc",
     "best_val_pr_auc",
@@ -80,6 +81,7 @@ def run_search(
     resume: bool = False,
     val_seeds: list[int] | None = None,
     dry_run: bool = False,
+    grid: str = "base",
 ) -> Path:
     """Run the search over AAE hyperparameters across multiple seeds per config.
 
@@ -141,7 +143,8 @@ def run_search(
     output_csv = get_output_path(base_config)
 
     # --- Build search space and sample ---
-    search_space = get_search_space_aae()
+    search_space = get_search_space_aae(grid)
+    logger.info("AAE grid: %s -> %s", grid, search_space)
     if n_iter is None:
         # Exhaustive mode: run all combinations deterministically (like AE)
         grid = ParameterGrid(search_space)
@@ -166,10 +169,11 @@ def run_search(
     for config_idx, sample in enumerate(samples):
         config_id = config_idx + 1
         logger.info(
-            "[Config %d/%d] recon_w=%s, adv_w=%s",
+            "[Config %d/%d] recon_w=%s, adv_w=%s, lr_D_factor=%s",
             config_id, total_configs,
             sample.get("training.reconstruction_weight", ""),
             sample.get("training.adversarial_weight", ""),
+            sample.get("aae.training.discriminator_lr_factor", "config"),
         )
 
     if dry_run:
@@ -248,6 +252,10 @@ def run_search(
                     "config_id": config_id,
                     "reconstruction_weight": sample.get("training.reconstruction_weight", ""),
                     "adversarial_weight": sample.get("training.adversarial_weight", ""),
+                    "discriminator_lr_factor": sample.get(
+                        "aae.training.discriminator_lr_factor",
+                        base_config.get("aae", {}).get("training", {}).get("discriminator_lr_factor", ""),
+                    ),
                     "discriminator_hidden_layers": "[16, 8]",  # fixed value
                     "val_roc_auc": -1.0,
                     "best_val_pr_auc": -1.0,     # sentinel for failure
@@ -307,6 +315,11 @@ def parse_args() -> argparse.Namespace:
         help="Explicitly do not resume (start fresh). Default behavior.",
     )
     parser.add_argument(
+        "--grid", choices=["base", "extended"], default="base",
+        help="AAE grid: 'base' = 4 adversarial weights (default); "
+             "'extended' = 4 adversarial weights x 2 discriminator lr factors",
+    )
+    parser.add_argument(
         "--dry-run", action="store_true",
         help="List all configurations that would be run without training.",
     )
@@ -329,6 +342,7 @@ def main() -> None:
         resume=resume,
         val_seeds=args.val_seeds,
         dry_run=args.dry_run,
+        grid=args.grid,
     )
 
     elapsed = time.time() - start

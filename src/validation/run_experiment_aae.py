@@ -194,6 +194,7 @@ def train_and_evaluate_aae(
         "run_id": run_id,
         "reconstruction_weight": round(reconstruction_weight, 6),
         "adversarial_weight": round(adversarial_weight, 6),
+        "discriminator_lr_factor": round(disc_lr_factor, 6),
         "adversarial_mode": adversarial_mode,
         "discriminator_hidden_layers": str(list(disc_hidden)),
         "val_roc_auc": round(val_roc_auc, 6),
