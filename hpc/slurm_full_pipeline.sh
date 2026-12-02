@@ -1,0 +1,177 @@
+#!/bin/bash
+#
+# slurm_full_pipeline.sh — SLURM batch job: AE validation → AE training → AAE validation → AAE training
+#
+# Esegue in un unico job le quattro fasi in sequenza:
+#   1. validazione AE (run_search_ae + analyze_results)
+#   2. training AE (train_ae, 3 seed)
+#   3. validazione AAE (run_search_aae + analyze_results --aae)
+#   4. training AAE (train_aae, 3 seed)
+#
+# Le direttive SBATCH, le variabili di ambiente, la sincronizzazione su scratch e il
+# fetch finale sono modellati su hpc/slurm_aae_search.sh e hpc/slurm_ae_search.sh.
+# Gli script esistenti non vengono cancellati né modificati.
+#
+# ==============================================================================
+
+# ── SLURM Directives ────────────────────────────────────────────────────────
+#SBATCH --job-name=am01_full
+#SBATCH --partition=gpu_a40
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=1          # 1 task = 1 processo Python (NO MPI)
+#SBATCH --cpus-per-task=6            # 6 core per quel task (1 main + 4 worker + 1 margine)
+#SBATCH --gres=gpu:1
+#SBATCH --time=24:00:00              # 24h: 4 fasi, AE search (27 run) + AE train (3 seed × 300 ep)
+#                                     #   + AAE search (18 run) + AAE train (3 seed × 300 ep)
+#SBATCH --mem=64GB
+#SBATCH --output=logs/%x_%j.log
+#SBATCH --error=logs/%x_%j.log
+#SBATCH --mail-type=END,FAIL
+#SBATCH --exclude=compute-5-11
+
+# ── Environment ─────────────────────────────────────────────────────────────
+set -euo pipefail
+module purge 2>/dev/null || true
+module load cuda 2>/dev/null || true
+
+export OMP_NUM_THREADS=4
+export PYTHONUNBUFFERED=1
+export UV_NO_SYNC=1
+export SCRATCH_PROJECT="am01"
+export PATH="/share/apps/miniconda3/bin:$HOME/.local/bin:$PATH"
+
+echo "Allocated GPU (SLURM GRES): CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-unset}"
+
+echo "=== SLURM job started: $(date) ==="
+echo "Job ID: ${SLURM_JOB_ID:-unknown}"
+
+# ── Working directory on scratch ────────────────────────────────────────────
+SCRATCH_DIR="${SCRATCH:-${HOME}/scratch}"
+mkdir -p "${SCRATCH_DIR}/${SCRATCH_PROJECT}"
+cd "${SCRATCH_DIR}/${SCRATCH_PROJECT}"
+mkdir -p logs
+
+# ── Sync project code from home ─────────────────────────────────────────────
+if [[ -d "${HOME}/am01_project" ]]; then
+    rsync -a \
+        --exclude='.venv/' \
+        --exclude='.git/' \
+        --exclude='__pycache__/' \
+        --exclude='.ipynb_checkpoints/' \
+        --exclude='*.pth' --exclude='*.pt' --exclude='*.ckpt' \
+        --exclude='*.npz' \
+        --exclude='outputs/' --exclude='reports/figures/' \
+        --exclude='reports/tables/aae_final_metrics.csv' \
+        --exclude='reports/tables/ae_final_metrics.csv' \
+        "${HOME}/am01_project/" "${SCRATCH_DIR}/${SCRATCH_PROJECT}/"
+    echo "Synced project to scratch."
+
+    # Content-based re-sync of the sources (--checksum): the quick check
+    # (size+mtime) above can skip files whose timestamp did not change,
+    # leaving a STALE copy of the code on scratch.
+    rsync -a --checksum \
+        --include='*/' --include='*.py' --include='*.yaml' --include='*.sh' --exclude='*' \
+        "${HOME}/am01_project/src/" "${SCRATCH_DIR}/${SCRATCH_PROJECT}/src/"
+    rsync -a --checksum \
+        --include='*/' --include='*.yaml' --include='*.sh' --exclude='*' \
+        "${HOME}/am01_project/config/" "${SCRATCH_DIR}/${SCRATCH_PROJECT}/config/"
+    echo "Sources re-synced with --checksum."
+fi
+
+# ── Activate uv environment ─────────────────────────────────────────────────
+# Clear any stale VIRTUAL_ENV inherited from a remote .bashrc (setup_env.sh
+# auto-activates ~/am01_project/.venv, which is wrong on scratch)
+unset VIRTUAL_ENV 2>/dev/null || true
+
+if command -v uv &>/dev/null; then
+    echo "--- Syncing frozen deps on scratch ---"
+    uv sync --frozen --no-install-project --quiet
+    echo "--- PyTorch / device check ---"
+    uv run python -c "
+import torch
+print(f'PyTorch: {torch.__version__}')
+print(f'CUDA available: {torch.cuda.is_available()}')
+if torch.cuda.is_available():
+    print(f'GPU: {torch.cuda.get_device_name(0)}')
+"
+fi
+
+# ── Preprocessing (executed ONCE at the beginning) ──────────────────────────
+# data/processed/ may be stale from a previous run (different hyperparameters,
+# window size, or scaler), so re-generate it once to guarantee consistency for
+# all four phases.
+# NOTE: slurm_ae_search.sh used config/params.yaml for preprocessing; here we
+# consistently use config/params_validated.yaml, matching the other phases.
+if [[ ! -f "data/raw/KukaNormal.npy" || ! -f "data/raw/KukaSlow.npy" || ! -f "data/raw/KukaColumnNames.npy" ]]; then
+    echo "ERROR: Raw data files missing in data/raw!"
+    echo "  Required: KukaNormal.npy, KukaSlow.npy, KukaColumnNames.npy"
+    echo "  Run ./hpc_connect.sh deploy first to upload them, or upload manually:"
+    echo "  scp data/raw/*.npy polito-hpc:~/am01_project/data/raw/"
+    exit 1
+fi
+# Log raw data shapes for debugging
+echo "=== Raw data verification ==="
+uv run python -c 'import numpy as np
+normal = np.load("data/raw/KukaNormal.npy", mmap_mode="r")
+slow = np.load("data/raw/KukaSlow.npy", mmap_mode="r")
+cols = np.load("data/raw/KukaColumnNames.npy", allow_pickle=True)
+print(f"KukaNormal: {normal.shape}")
+print(f"KukaSlow: {slow.shape}")
+print(f"ColumnNames: {cols.shape}")
+'
+uv run python -m src.data.preprocessing --config config/params_validated.yaml
+
+# ── Phase 1: AE validation search ───────────────────────────────────────────
+echo "=== Phase 1/4: AE validation search ==="
+uv run python -m src.validation.run_search_ae --no-resume --max-val-epochs 300 --seed 42
+uv run python -m src.validation.analyze_results
+
+# ── Phase 2: AE final training ──────────────────────────────────────────────
+echo "=== Phase 2/4: AE final training ==="
+uv run python -m src.models.train_ae --config config/params_validated.yaml --seeds 42 123 7
+
+# ── Phase 3: AAE validation search ──────────────────────────────────────────
+echo "=== Phase 3/4: AAE validation search ==="
+uv run python -m src.validation.run_search_aae --no-resume --max-val-epochs 300 --seed 42
+uv run python -m src.validation.analyze_results --aae
+
+# ── Phase 4: AAE final training ─────────────────────────────────────────────
+echo "=== Phase 4/4: AAE final training ==="
+uv run python -m src.models.train_aae --config config/params_validated.yaml --seeds 42 123 7
+
+# ── Fetch results back to $HOME ─────────────────────────────────────────────
+RESULTS_DIR="${SCRATCH_DIR}/${SCRATCH_PROJECT}"
+HOME_PROJECT="${HOME}/am01_project"
+
+echo "=== Debug: figures on scratch ==="
+ls -la "${RESULTS_DIR}/reports/figures/" 2>/dev/null || echo "No figures dir on scratch"
+
+mkdir -p "${HOME_PROJECT}/reports/tables" "${HOME_PROJECT}/reports/figures" "${HOME_PROJECT}/config" "${HOME_PROJECT}/reports/checkpoints" "${HOME_PROJECT}/logs"
+
+# CSV + YAML + plots --delete: remove stale files not present in this run's output.
+rsync -a --delete --info=progress2 \
+    "${RESULTS_DIR}/reports/tables/" "${HOME_PROJECT}/reports/tables/"
+rsync -a --delete --info=progress2 \
+    "${RESULTS_DIR}/reports/figures/" "${HOME_PROJECT}/reports/figures/"
+
+# params_validated.yaml (produced by analyze_results)
+rsync -a --info=progress2 \
+    "${RESULTS_DIR}/config/" "${HOME_PROJECT}/config/"
+
+# checkpoints
+rsync -a --delete --info=progress2 \
+    "${RESULTS_DIR}/reports/checkpoints/" "${HOME_PROJECT}/reports/checkpoints/"
+
+# data/processed/ — sync from scratch to home so cmd_batch can download
+rsync -a --delete --info=progress2 --include='*.npy' --include='*.pkl' --include='*.json' --exclude='*' \
+    "${RESULTS_DIR}/data/processed/" "${HOME_PROJECT}/data/processed/"
+
+# Log — SLURM writes to ~/jobs/logs/ (relative to sbatch submission dir), not to scratch
+cp ~/jobs/logs/am01_full_*.log "${HOME_PROJECT}/logs/" 2>/dev/null || true
+
+# Debug: verify figures synced to home
+echo "=== Debug: figures on home ==="
+ls -la "${HOME_PROJECT}/reports/figures/" 2>/dev/null || echo "No figures dir on home"
+
+echo "=== Results fetched to ${HOME_PROJECT}/reports/ and ${HOME_PROJECT}/config/ ==="
+echo "Job completed."

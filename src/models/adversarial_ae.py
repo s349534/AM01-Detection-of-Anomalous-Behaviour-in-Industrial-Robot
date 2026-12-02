@@ -258,7 +258,7 @@ class AdversarialAutoencoder(nn.Module):
         pool_size = int(get_param(config, "model.encoder.pool_size", 2))
         activation = str(get_param(config, "model.encoder.activation", "relu"))
 
-        # Read discriminator params from aae.discriminator (new unified config) 
+        # Read discriminator params from aae.discriminator (new unified config)
         # with fallback to model.discriminator (legacy)
         disc_hidden = tuple(
             get_param(config, "aae.discriminator.hidden_layers", get_param(config, "model.discriminator.hidden_layers", [32, 16]))
@@ -289,6 +289,7 @@ def train_epoch_aae(
     optimizer_ae: torch.optim.Optimizer,
     optimizer_disc: torch.optim.Optimizer,
     device: torch.device,
+    grad_clip: float = 1.0,
     reconstruction_weight: float = 1.0,
     adversarial_weight: float = 0.1,
     discriminator_updates_per_gen: int = 1,
@@ -300,6 +301,8 @@ def train_epoch_aae(
     total_recon_loss = 0.0
     total_adv_loss = 0.0
     total_samples = 0
+
+    ae_params = list(model.encoder.parameters()) + list(model.decoder.parameters())
 
     bce = nn.BCELoss()
     rec_criterion = nn.L1Loss() if metric == "mae" else nn.MSELoss()
@@ -331,6 +334,7 @@ def train_epoch_aae(
             loss_disc = (loss_d_real + loss_d_fake) / 2.0
 
             loss_disc.backward()
+            torch.nn.utils.clip_grad_norm_(model.discriminator.parameters(), grad_clip)
             optimizer_disc.step()
 
         # ------------------------------------------------------------------
@@ -347,6 +351,7 @@ def train_epoch_aae(
 
         loss_ae = reconstruction_weight * loss_recon + adversarial_weight * loss_adv
         loss_ae.backward()
+        torch.nn.utils.clip_grad_norm_(ae_params, grad_clip)
         optimizer_ae.step()
 
         total_loss += loss_ae.item() * bs
@@ -390,6 +395,9 @@ def fit_aae(
     model: AdversarialAutoencoder,
     train_loader: DataLoader,
     val_loader: DataLoader,
+    generator_betas: tuple[float, float] = (0.5, 0.999),
+    discriminator_betas: tuple[float, float] = (0.5, 0.999),
+    grad_clip: float = 1.0,
     epochs: int = 100,
     learning_rate: float = 1e-3,
     weight_decay: float = 0.0,
@@ -407,6 +415,8 @@ def fit_aae(
 
     The discriminator uses a separate learning rate equal to
     ``learning_rate * discriminator_lr_factor``.
+
+    Early stopping monitors validation reconstruction loss (mode="min").
     """
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -414,11 +424,11 @@ def fit_aae(
     model.to(dev)
 
     from src.models.autoencoder import EarlyStopping
-    early_stopping = EarlyStopping(patience=patience, min_delta=min_delta)
+    early_stopping = EarlyStopping(patience=patience, min_delta=min_delta, mode="min")
 
     ae_params = list(model.encoder.parameters()) + list(model.decoder.parameters())
-    optimizer_ae = torch.optim.Adam(ae_params, lr=learning_rate, weight_decay=weight_decay)
-    optimizer_disc = torch.optim.Adam(model.discriminator.parameters(), lr=learning_rate * discriminator_lr_factor, betas=(0.5, 0.999))
+    optimizer_ae = torch.optim.Adam(ae_params, lr=learning_rate, weight_decay=weight_decay, betas=tuple(generator_betas))
+    optimizer_disc = torch.optim.Adam(model.discriminator.parameters(), lr=learning_rate * discriminator_lr_factor, betas=tuple(discriminator_betas))
 
     history: dict[str, list[float]] = {
         "train_loss": [],
@@ -442,6 +452,7 @@ def fit_aae(
             adversarial_weight=adversarial_weight,
             discriminator_updates_per_gen=discriminator_updates_per_gen,
             metric=metric,
+            grad_clip=grad_clip,
         )
         val_loss = validate_aae(model, val_loader, dev, metric=metric)
 
@@ -458,7 +469,7 @@ def fit_aae(
             import sys
             sys.stdout.flush()
 
-        if early_stopping(val_loss, model):
+        if early_stopping(val_loss, model, epoch):
             logger.info("Early stopping triggered at epoch %d", epoch)
             break
 
@@ -479,4 +490,5 @@ def fit_aae(
         )
         logger.info("Saved AAE checkpoint to %s", ckpt_path)
 
+    history["best_epoch"] = early_stopping.best_epoch
     return history

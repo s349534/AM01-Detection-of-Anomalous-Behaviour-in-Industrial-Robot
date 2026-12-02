@@ -108,6 +108,11 @@ def train_single_seed(
             get_param(config, "training.discriminator_lr_factor", 0.1),
         )
     )
+    generator_betas_raw = get_param(config, "aae.training.generator_betas", [0.5, 0.999])
+    generator_betas = tuple(generator_betas_raw)
+    discriminator_betas_raw = get_param(config, "aae.training.discriminator_betas", [0.5, 0.999])
+    discriminator_betas = tuple(discriminator_betas_raw)
+    grad_clip = float(get_param(config, "training.grad_clip", 1.0))
     loss_name = str(get_param(config, "training.loss", "mae"))
     metric = str(get_param(config, "training.reconstruction_metric", "mae"))
 
@@ -151,9 +156,12 @@ def train_single_seed(
         checkpoint_path=str(checkpoint_path) if checkpoint_path else None,
         device=dev,
         metric=metric,
+        generator_betas=generator_betas,
+        discriminator_betas=discriminator_betas,
+        grad_clip=grad_clip,
     )
     train_time_sec = time.time() - start_time
-    best_epoch = len(history["val_loss"]) if history else 0
+    best_epoch = history["best_epoch"]
 
     # --- Validation AUC for model selection ---
     val_normal_errors = compute_errors_on_loader(model, val_normal_loader, dev, metric=metric)

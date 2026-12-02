@@ -122,6 +122,7 @@ def train_single_seed(
     weight_decay = float(get_param(config, "training.weight_decay", 0.0))
     patience = int(get_param(config, "training.early_stopping.patience", 15))
     min_delta = float(get_param(config, "training.early_stopping.min_delta", 1e-4))
+    grad_clip = float(get_param(config, "training.grad_clip", 1.0))
 
     logger.info("Training AE (seed=%d) on %s, epochs=%d, patience=%d",
                 seed, dev, epochs, patience)
@@ -161,12 +162,13 @@ def train_single_seed(
     history = fit_autoencoder(
         model=model,
         train_loader=train_loader,
-        val_loader=val_normal_loader,   # early stopping on val_normal only
+        val_loader=val_normal_loader,
         epochs=epochs,
         learning_rate=lr,
         weight_decay=weight_decay,
         patience=patience,
         min_delta=min_delta,
+        grad_clip=grad_clip,
         checkpoint_path=None,  # checkpoint saved by train_single_seed with full metadata
         device=dev,
         loss=loss_name,

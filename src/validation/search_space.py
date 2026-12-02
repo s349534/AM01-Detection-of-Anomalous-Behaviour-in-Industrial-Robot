@@ -84,23 +84,24 @@ def get_search_space_aae() -> dict[str, Any]:
     AE-derived HPs (``W``, ``latent_dim``, ``encoder_channels``) are **fixed**
     to ``HP_AE_best`` and not re-validated.  Only AAE-specific HPs are searched:
 
-    1. ``training.reconstruction_weight`` — MSE loss multiplier
-    2. ``training.adversarial_weight``    — BCE loss multiplier
+    1. ``aae.training.reconstruction_weight`` — fisso a 1.0 (vedi params_validated.yaml),
+       non è un parametro di ricerca
+    2. ``aae.training.adversarial_weight``    — BCE loss multiplier
 
     Discriminator hidden layers are FIXED to [16, 8] (validated best from prior runs)
     and not included in the search space.
 
-    Grid = 5 × 6 = 30 combos; all run exhaustively per validation run.
+    Grid = 1 × 6 = 6 combos; all run exhaustively per validation run.
 
     Notes
     -----
+    - Reconstruction weight is FIXED to 1.0 in params_validated.yaml (not searched).
+      Only the ratio adversarial_weight / reconstruction_weight matters with Adam,
+      so searching both generated redundant combinations.
     - Adversarial weight range explores below current best (0.01) to test if
       performance continues improving, and includes higher values (0.1, 0.2) to
       confirm the cliff observed at >=0.05. Log-scale spacing for lower values.
-    - Reconstruction weight range is denser in the optimal zone (0.7-1.4) identified
-      from prior validation results.
     """
     return {
-        "training.reconstruction_weight": [0.5, 0.7, 0.9, 1.1, 1.4],
-        "training.adversarial_weight": [0.001, 0.005, 0.01, 0.02, 0.1, 0.2],
+        "aae.training.adversarial_weight": [0.001, 0.005, 0.01, 0.02, 0.1, 0.2],
     }

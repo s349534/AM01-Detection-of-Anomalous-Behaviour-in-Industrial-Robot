@@ -1,6 +1,6 @@
 model:
   name: adversarial_autoencoder
-  input_dim: 86
+  input_dim: 85
   encoding_dim: 32
   latent_dim: 16
   encoder:

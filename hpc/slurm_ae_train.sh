@@ -20,6 +20,7 @@
 #SBATCH --output=logs/%x_%j.log
 #SBATCH --error=logs/%x_%j.log
 #SBATCH --mail-type=END,FAIL
+#SBATCH --exclude=compute-5-11
 
 # ── Environment ─────────────────────────────────────────────────────────────
 set -euo pipefail

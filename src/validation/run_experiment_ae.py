@@ -118,20 +118,22 @@ def train_and_evaluate_ae(
     latent_dim = int(get_param(config, "model.latent_dim", 16))
     enc_channels = tuple(get_param(config, "model.encoder.conv_channels", [64, 32, 16]))
     batch_size = int(get_param(config, "training.batch_size", 256))
-    # Use validation_epochs from config; CLI max_val_epochs overrides if provided
-    val_epochs_cfg = get_param(config, "training.validation_epochs", None)
-    if val_epochs_cfg is not None:
-        epochs = int(val_epochs_cfg)
-    elif max_val_epochs is not None:
+    # CLI max_val_epochs has priority over config validation_epochs
+    if max_val_epochs is not None:
         epochs = int(max_val_epochs)
     else:
-        raise ValueError("training.validation_epochs not set in config and --max-val-epochs not provided")
+        val_epochs_cfg = get_param(config, "training.validation_epochs", None)
+        if val_epochs_cfg is not None:
+            epochs = int(val_epochs_cfg)
+        else:
+            raise ValueError("training.validation_epochs not set in config and --max-val-epochs not provided")
     lr = float(get_param(config, "training.learning_rate", 1e-3))
     weight_decay = float(get_param(config, "training.weight_decay", 0.0))
     patience = patience if patience is not None else int(
         get_param(config, "training.early_stopping.patience", 10)
     )
     min_delta = float(get_param(config, "training.early_stopping.min_delta", 1e-4))
+    grad_clip = float(get_param(config, "training.grad_clip", 1.0))
     num_workers = int(get_param(config, "training.num_workers", num_workers))
     loss_name = get_param(config, "training.loss", "mae")
     metric = get_param(config, "training.reconstruction_metric", "mae")
@@ -172,6 +174,7 @@ def train_and_evaluate_ae(
         weight_decay=weight_decay,
         patience=patience,
         min_delta=min_delta,
+        grad_clip=grad_clip,
         device=dev,
         loss=loss_name,
     )

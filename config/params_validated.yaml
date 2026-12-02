@@ -19,36 +19,52 @@ paths:
 logging:
   level: INFO
   format: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+aae:
+  discriminator:
+    activation: leaky_relu
+    hidden_layers:
+    - 16
+    - 8
+  training:
+    adversarial_weight: 0.02
+    discriminator_lr_factor: 0.1
+    discriminator_updates_per_gen: 1
+    reconstruction_weight: 1.0
+    generator_betas:
+    - 0.5
+    - 0.999
+    discriminator_betas:
+    - 0.5
+    - 0.999
 data:
-  normal_data_path: data/raw/KukaNormal.npy
-  slow_data_path: data/raw/KukaSlow.npy
-  column_names_path: data/raw/KukaColumnNames.npy
-  window_size: 32
-  normalization: minmax
-  clip_out_of_range: true
   augmentation: false
+  clip_out_of_range: true
+  column_names_path: data/raw/KukaColumnNames.npy
+  normal_data_path: data/raw/KukaNormal.npy
+  normalization: minmax
   partitioning:
-    mode: interleaved
     chunk_size: 1024
     gap: window
+    mode: interleaved
     quotas:
       normal:
+        test_normal: 0.15
         train: 0.7
         val_normal: 0.15
-        test_normal: 0.15
       slow:
-        val_anomaly: 0.5
         test_anomaly: 0.5
+        val_anomaly: 0.5
     stride_multipliers:
-      train: 0.25
-      val_normal: 0.5
-      test_normal: 0.5
-      val_anomaly: 0.5
       test_anomaly: 0.5
+      test_normal: 0.5
+      train: 0.25
+      val_anomaly: 0.5
+      val_normal: 0.5
+  slow_data_path: data/raw/KukaSlow.npy
+  window_size: 64
 model:
-  input_dim: 86
-  latent_dim: 16
   encoder:
+    activation: relu
     conv_channels:
     - 64
     - 32
@@ -58,32 +74,23 @@ model:
     - 3
     - 3
     pool_size: 2
-    activation: relu
+  input_dim: 85
+  latent_dim: 16
 training:
   batch_size: 256
-  epochs: 300
-  validation_epochs: 150
-  learning_rate: 0.001
-  weight_decay: 0.0001
   beta1: 0.5
   beta2: 0.999
-  num_workers: 4
-  loss: mae
-  reconstruction_metric: mae
   early_stopping:
+    min_delta: 1.0e-05
     patience: 15
-    min_delta: 0.001
+  epochs: 300
+  learning_rate: 0.001
+  loss: mae
+  num_workers: 4
+  reconstruction_metric: mae
+  slow_val_split: 0.5
   train_split: 0.7
   val_split: 0.15
-  slow_val_split: 0.5
-aae:
-  training:
-    reconstruction_weight: 1.4
-    adversarial_weight: 0.010
-    discriminator_updates_per_gen: 1
-    discriminator_lr_factor: 0.1
-  discriminator:
-    hidden_layers:
-    - 16
-    - 8
-    activation: leaky_relu
+  validation_epochs: 300
+  weight_decay: 0.0001
+  grad_clip: 1.0

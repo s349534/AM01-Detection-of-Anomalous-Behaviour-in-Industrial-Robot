@@ -78,6 +78,7 @@ def train_epoch(
     optimizer: torch.optim.Optimizer,
     criterion: nn.Module,
     device: torch.device,
+    grad_clip: float = 1.0,
 ) -> float:
     """Execute one training epoch on normal robot time-series windows.
 
@@ -113,6 +114,7 @@ def train_epoch(
         loss = criterion(x_rec, x)
 
         loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
         optimizer.step()
 
         batch_size = x.size(0)
@@ -169,6 +171,7 @@ def fit_autoencoder(
     model: nn.Module,
     train_loader: DataLoader,
     val_loader: DataLoader,
+    grad_clip: float = 1.0,
     epochs: int = 100,
     learning_rate: float = 1e-3,
     weight_decay: float = 1e-4,
@@ -245,7 +248,7 @@ def fit_autoencoder(
     logger.info("Starting SequenceAutoencoder training on %s (%d epochs)", dev, epochs)
 
     for epoch in range(1, epochs + 1):
-        train_loss = train_epoch(model, train_loader, optimizer, criterion, dev)
+        train_loss = train_epoch(model, train_loader, optimizer, criterion, dev, grad_clip)
         val_loss = evaluate_epoch(model, val_loader, criterion, dev)
 
         history["train_loss"].append(train_loss)
