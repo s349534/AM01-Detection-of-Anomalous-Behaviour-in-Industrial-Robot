@@ -97,6 +97,11 @@ def get_search_space_aae(grid: str = "base") -> dict[str, Any]:
       (``aae.training.discriminator_lr_factor`` in {0.1, 0.5}, i.e.
       lr_D = factor * lr_G): 4 x 2 = 8 configs (24 runs). Still fewer configs
       than the AE grid (9), so the AAE does not get more tuning than the AE.
+    - ``"window"``:   also searches the AAE's own window size
+      (``aae.data.window_size`` in {32, 64}): 4 x 2 = 8 configs (24 runs).
+      The adversarial term changes what the model learns, so the window that is
+      best for the AE is not necessarily best for the AAE. The AE keeps its own
+      validated ``data.window_size``; latent_dim stays inherited from the AE.
     """
     space: dict[str, Any] = {
         "training.reconstruction_weight": [1.0],
@@ -104,6 +109,8 @@ def get_search_space_aae(grid: str = "base") -> dict[str, Any]:
     }
     if grid == "extended":
         space["aae.training.discriminator_lr_factor"] = [0.1, 0.5]
+    elif grid == "window":
+        space["aae.data.window_size"] = [32, 64]
     elif grid != "base":
-        raise ValueError(f"Unknown AAE grid '{grid}' (expected 'base' or 'extended')")
+        raise ValueError(f"Unknown AAE grid '{grid}' (expected 'base', 'extended' or 'window')")
     return space

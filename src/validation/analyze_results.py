@@ -66,6 +66,7 @@ class AggregatedConfigAAE:
     n_seeds: int
     seeds: list[int]
     discriminator_lr_factor: float | None = None
+    window_size: int | None = None
 
 
 def get_default_results_path(config: dict, is_aae: bool = False) -> Path:
@@ -128,6 +129,9 @@ def load_results_csv(csv_path: Path, is_aae: bool = False) -> list[dict[str, Any
                 # discriminator_lr_factor exists only in newer CSVs (extended grid)
                 lr_raw = row_data.get("discriminator_lr_factor")
                 row_data["discriminator_lr_factor"] = float(lr_raw) if lr_raw not in (None, "") else None
+                # W exists only in newer CSVs (AAE window grid)
+                w_raw = row_data.get("W")
+                row_data["W"] = int(float(w_raw)) if w_raw not in (None, "") else None
                 row_data["discriminator_hidden_layers"] = str(row_data["discriminator_hidden_layers"])
                 pr_auc = float(row_data["best_val_pr_auc"])
                 if not math.isfinite(pr_auc) or pr_auc < 0:
@@ -240,6 +244,7 @@ def aggregate_by_config_aae(rows: list[dict[str, Any]]) -> list[AggregatedConfig
                 r["reconstruction_weight"],
                 r["adversarial_weight"],
                 r.get("discriminator_lr_factor"),
+                r.get("W"),
                 str(r["discriminator_hidden_layers"]),
             )
         groups.setdefault(key, []).append(r)
@@ -277,6 +282,7 @@ def aggregate_by_config_aae(rows: list[dict[str, Any]]) -> list[AggregatedConfig
                 n_seeds=n,
                 seeds=seeds,
                 discriminator_lr_factor=first.get("discriminator_lr_factor"),
+                window_size=first.get("W"),
             )
         )
     return aggregated
@@ -389,6 +395,8 @@ def generate_sensitivity_plots_aae(
     if any(r.get("discriminator_lr_factor") is not None for r in rows):
         specs.append(("discriminator_lr_factor", "aae_discriminator_lr_factor",
                       "Sensitivity to Discriminator LR Factor", "lr_D / lr_G"))
+    if len({r.get("W") for r in rows if r.get("W") is not None}) > 1:
+        specs.append(("W", "aae_W", "AAE Sensitivity to Window Size", "Window Size (W)"))
 
     for hparam_col, suffix, title, xlabel in specs:
         groups: dict[Any, list[float]] = {}
@@ -442,6 +450,9 @@ def write_validated_params_ae(
     # Preserve aae section if it exists in base_config
     if "aae" in base_config:
         validated["aae"] = copy.deepcopy(base_config["aae"])
+        # The AAE window override belongs to a previous AAE validation: drop it,
+        # the AAE search re-validates it (or inherits the new AE window).
+        validated["aae"].pop("data", None)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:
@@ -476,6 +487,11 @@ def write_validated_params_aae(
         validated["aae"]["discriminator"]["hidden_layers"] = list(best.discriminator_hidden_layers)
         if best.discriminator_lr_factor is not None:
             validated["aae"]["training"]["discriminator_lr_factor"] = float(best.discriminator_lr_factor)
+        # AAE-specific window (AE keeps data.window_size)
+        if best.window_size is not None and int(best.window_size) != int(validated["data"]["window_size"]):
+            validated["aae"]["data"] = {"window_size": int(best.window_size)}
+        else:
+            validated["aae"].pop("data", None)
     else:
         validated["aae"]["training"]["reconstruction_weight"] = float(best["reconstruction_weight"])
         validated["aae"]["training"]["adversarial_weight"] = float(best["adversarial_weight"])
@@ -530,16 +546,16 @@ def run_analysis(
         for agg in aggregated_aae:
             flag = " <-- BEST" if agg == best_aae else ""
             logger.info(
-                "  Config %2d | adv_w=%.4f lr_D_factor=%s | pr_auc=%.4f +/- %.4f | roc_auc=%.4f +/- %.4f | epoch=%.1f%s",
-                agg.config_id, agg.adversarial_weight, agg.discriminator_lr_factor,
+                "  Config %2d | adv_w=%.4f lr_D_factor=%s W=%s | pr_auc=%.4f +/- %.4f | roc_auc=%.4f +/- %.4f | epoch=%.1f%s",
+                agg.config_id, agg.adversarial_weight, agg.discriminator_lr_factor, agg.window_size,
                 agg.mean_val_pr_auc, agg.std_val_pr_auc,
                 agg.mean_val_roc_auc, agg.std_val_roc_auc,
                 agg.mean_best_epoch, flag,
             )
         logger.info("=" * 70)
         logger.info(
-            "HP_AAE_best: adv_w=%.4f, lr_D_factor=%s | pr_auc=%.4f +/- %.4f",
-            best_aae.adversarial_weight, best_aae.discriminator_lr_factor,
+            "HP_AAE_best: adv_w=%.4f, lr_D_factor=%s, W=%s | pr_auc=%.4f +/- %.4f",
+            best_aae.adversarial_weight, best_aae.discriminator_lr_factor, best_aae.window_size,
             best_aae.mean_val_pr_auc,
             best_aae.std_val_pr_auc,
         )

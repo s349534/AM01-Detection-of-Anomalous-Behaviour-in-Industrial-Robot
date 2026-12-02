@@ -10,6 +10,7 @@
 #   MAX_VAL_EPOCHS=50 ./hpc_connect.sh batch hpc/slurm_aae_search.sh            # exhaustive (default)
 #   N_ITER=15 MAX_VAL_EPOCHS=50 ./hpc_connect.sh batch hpc/slurm_aae_search.sh # random subset
 #   AAE_GRID=extended ./hpc_connect.sh batch hpc/slurm_aae_search.sh           # 8 configs (adv_w x lr_D factor)
+#   AAE_GRID=window ./hpc_connect.sh batch hpc/slurm_aae_search.sh             # 8 configs (adv_w x AAE window W in {32,64})
 # ==============================================================================
 
 # ── SLURM Directives ────────────────────────────────────────────────────────
@@ -43,6 +44,7 @@ echo "Allocated GPU (SLURM GRES): CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-u
 # N_ITER: if not set, runs exhaustive search (all 30 combinations)
 N_ITER="${N_ITER:-}"
 # AAE_GRID: base (4 configs, default) | extended (8 configs: adv_w x discriminator lr factor)
+#           | window (8 configs: adv_w x AAE window size W in {32, 64})
 AAE_GRID="${AAE_GRID:-base}"
 # MAX_VAL_EPOCHS: if not set, uses training.validation_epochs from the params YAML
 # (same epoch budget as the final training -> coherent model selection)
@@ -140,7 +142,7 @@ if [[ -n "${N_ITER}" ]]; then
     SEARCH_ARGS+=("--n-iter" "${N_ITER}")
     echo "=== Phase 4.1: AAE validation search (random ${N_ITER} configs × 3 seeds) ==="
 else
-    echo "=== Phase 4.1: AAE validation search (EXHAUSTIVE, grid=${AAE_GRID}: base = 4 configs x 3 seeds, extended = 8 configs x 3 seeds) ==="
+    echo "=== Phase 4.1: AAE validation search (EXHAUSTIVE, grid=${AAE_GRID}: base = 4 configs x 3 seeds, extended/window = 8 configs x 3 seeds) ==="
 fi
 
 uv run python -m src.validation.run_search_aae "${SEARCH_ARGS[@]}"

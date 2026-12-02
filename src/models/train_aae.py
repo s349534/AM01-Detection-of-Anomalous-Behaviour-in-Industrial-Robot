@@ -29,7 +29,7 @@ import torch
 
 from src.data.dataset import build_dataloaders
 from src.models.inference import compute_errors_on_loader
-from src.models.adversarial_ae import AdversarialAutoencoder, fit_aae
+from src.models.adversarial_ae import AdversarialAutoencoder, fit_aae, resolve_aae_config
 from src.evaluation.metrics import calculate_auc, evaluate_threshold
 from src.evaluation.threshold import calibrate_threshold
 from src.utils.config import get_param, load_config
@@ -84,7 +84,9 @@ def train_single_seed(
         device = "cuda" if torch.cuda.is_available() else "cpu"
     dev = torch.device(device)
 
+    config = resolve_aae_config(config)  # aae.data.window_size -> data.window_size
     window_size = int(get_param(config, "data.window_size", 256))
+    logger.info("AAE window_size W=%d", window_size)
     batch_size = int(get_param(config, "training.batch_size", 256))
     epochs = int(get_param(config, "training.epochs", 200))
     lr = float(get_param(config, "training.learning_rate", 1e-3))

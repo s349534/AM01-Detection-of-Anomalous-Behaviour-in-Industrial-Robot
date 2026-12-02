@@ -41,6 +41,7 @@ CSV_COLUMNS = [
     "reconstruction_weight",
     "adversarial_weight",
     "discriminator_lr_factor",
+    "W",
     "discriminator_hidden_layers",
     "val_roc_auc",
     "best_val_pr_auc",
@@ -256,6 +257,11 @@ def run_search(
                         "aae.training.discriminator_lr_factor",
                         base_config.get("aae", {}).get("training", {}).get("discriminator_lr_factor", ""),
                     ),
+                    "W": sample.get(
+                        "aae.data.window_size",
+                        (base_config.get("aae") or {}).get("data", {}).get(
+                            "window_size", base_config.get("data", {}).get("window_size", "")),
+                    ),
                     "discriminator_hidden_layers": "[16, 8]",  # fixed value
                     "val_roc_auc": -1.0,
                     "best_val_pr_auc": -1.0,     # sentinel for failure
@@ -315,9 +321,10 @@ def parse_args() -> argparse.Namespace:
         help="Explicitly do not resume (start fresh). Default behavior.",
     )
     parser.add_argument(
-        "--grid", choices=["base", "extended"], default="base",
+        "--grid", choices=["base", "extended", "window"], default="base",
         help="AAE grid: 'base' = 4 adversarial weights (default); "
-             "'extended' = 4 adversarial weights x 2 discriminator lr factors",
+             "'extended' = 4 adversarial weights x 2 discriminator lr factors; "
+             "'window' = 4 adversarial weights x AAE window size {32, 64}",
     )
     parser.add_argument(
         "--dry-run", action="store_true",

@@ -36,6 +36,8 @@ import logging
 from pathlib import Path
 from typing import Any, Literal
 
+import copy
+
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
@@ -614,3 +616,18 @@ def fit_aae(
         logger.info("Saved AAE checkpoint to %s", ckpt_path)
 
     return history
+
+
+def resolve_aae_config(config: dict[str, Any]) -> dict[str, Any]:
+    """Apply AAE-specific overrides to a shared config.
+
+    ``aae.data.window_size`` (written by the AAE validation when the AAE grid
+    searches W) overrides ``data.window_size`` for the AAE only, so the AE keeps
+    its own validated window. Returns a new dict; the input is not mutated.
+    """
+    aae_w = (config.get("aae") or {}).get("data", {}).get("window_size")
+    if aae_w is None:
+        return config
+    resolved = copy.deepcopy(config)
+    resolved.setdefault("data", {})["window_size"] = int(aae_w)
+    return resolved

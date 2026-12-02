@@ -24,7 +24,7 @@ import torch
 
 from src.data.dataset import build_dataloaders
 from src.models.inference import compute_errors_on_loader
-from src.models.adversarial_ae import AdversarialAutoencoder, fit_aae
+from src.models.adversarial_ae import AdversarialAutoencoder, fit_aae, resolve_aae_config
 from src.utils.config import get_param
 from src.utils.device import check_cuda_available
 from src.evaluation.metrics import calculate_auc
@@ -81,6 +81,7 @@ def train_and_evaluate_aae(
             raise
 
     # --- Extract hyperparameters ---
+    config = resolve_aae_config(config)  # aae.data.window_size -> data.window_size
     window_size = int(get_param(config, "data.window_size", 256))
     latent_dim = int(get_param(config, "model.latent_dim", 16))
     # Read discriminator hidden layers from aae.discriminator (new unified config)
@@ -195,6 +196,7 @@ def train_and_evaluate_aae(
         "reconstruction_weight": round(reconstruction_weight, 6),
         "adversarial_weight": round(adversarial_weight, 6),
         "discriminator_lr_factor": round(disc_lr_factor, 6),
+        "W": window_size,
         "adversarial_mode": adversarial_mode,
         "discriminator_hidden_layers": str(list(disc_hidden)),
         "val_roc_auc": round(val_roc_auc, 6),
