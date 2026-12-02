@@ -2,12 +2,12 @@
 #
 # slurm_aae_train.sh — SLURM batch job for final AAE training (§4.2)
 #
-# Runs the final training with validated hyperparameters across 7 seeds
+# Runs the final training with validated hyperparameters across 3 seeds
 # (same seeds as slurm_ae_train.sh -> paired AE vs AAE comparison),
 # saves the AAE checkpoint, and writes aae_final_metrics.csv.
 #
 # Usage:
-#   SEEDS="42 123 7 5 17 99 2024" ./hpc_connect.sh batch hpc/slurm_aae_train.sh
+#   SEEDS="42 123 7" ./hpc_connect.sh batch hpc/slurm_aae_train.sh
 # ==============================================================================
 
 # ── SLURM Directives ────────────────────────────────────────────────────────
@@ -21,6 +21,7 @@
 #SBATCH --output=logs/%x_%j.log
 #SBATCH --error=logs/%x_%j.log
 #SBATCH --mail-type=END,FAIL
+#SBATCH --exclude=compute-5-11
 
 # ── Environment ─────────────────────────────────────────────────────────────
 set -euo pipefail
@@ -77,7 +78,9 @@ fi
 uv run python -m src.data.preprocessing --config config/params_validated.yaml
 
 # ── Phase 4.2: Final AAE training with validated HPs (3 seeds) ──────────────
-SEEDS="${SEEDS:-42 123 7 5 17 99 2024}"
+SEEDS="${SEEDS:-42 123 7}"
+# Remove AAE checkpoints of previous runs on scratch (e.g. other seeds)
+rm -f reports/checkpoints/aae_final*.pth
 echo "=== Phase 4.2: Final AAE training (seeds=${SEEDS}) ==="
 uv run python -m src.models.train_aae \
     --config config/params_validated.yaml \

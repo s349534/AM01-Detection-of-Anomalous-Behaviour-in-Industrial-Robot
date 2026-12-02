@@ -380,6 +380,7 @@ def train_epoch_aae(
     adversarial_weight: float = 0.1,
     discriminator_updates_per_gen: int = 1,
     metric: Literal["mse", "mae"] = "mae",
+    grad_clip: float | None = 1.0,
 ) -> tuple[float, float, float]:
     """Train AAE for one epoch with alternating Phase D and Phase G updates."""
     model.train()
@@ -390,6 +391,14 @@ def train_epoch_aae(
 
     bce = nn.BCELoss()
     rec_criterion = nn.L1Loss() if metric == "mae" else nn.MSELoss()
+
+    # Gradient clipping: same max-norm as the vanilla AE (training.grad_clip)
+    ae_params = list(model.encoder.parameters()) + list(model.decoder.parameters())
+    disc_params = list(model.discriminator.parameters())
+
+    def _clip(params: list[nn.Parameter]) -> None:
+        if grad_clip is not None and grad_clip > 0:
+            torch.nn.utils.clip_grad_norm_(params, grad_clip)
 
     for batch in dataloader:
         x = batch[0] if isinstance(batch, (list, tuple)) else batch
@@ -410,6 +419,7 @@ def train_epoch_aae(
                     model.discriminate(x_conv), model.discriminate(x_fake)
                 )
                 loss_disc.backward()
+                _clip(disc_params)
                 optimizer_disc.step()
 
             # --------------------------------------------------------------
@@ -421,6 +431,7 @@ def train_epoch_aae(
             loss_adv = hinge_loss_generator(model.discriminate(x_hat))
             loss_ae = reconstruction_weight * loss_recon + adversarial_weight * loss_adv
             loss_ae.backward()
+            _clip(ae_params)
             optimizer_ae.step()
 
             total_loss += loss_ae.item() * bs
@@ -449,6 +460,7 @@ def train_epoch_aae(
             loss_disc = (loss_d_real + loss_d_fake) / 2.0
 
             loss_disc.backward()
+            _clip(disc_params)
             optimizer_disc.step()
 
         # ------------------------------------------------------------------
@@ -465,6 +477,7 @@ def train_epoch_aae(
 
         loss_ae = reconstruction_weight * loss_recon + adversarial_weight * loss_adv
         loss_ae.backward()
+        _clip(ae_params)
         optimizer_ae.step()
 
         total_loss += loss_ae.item() * bs
@@ -520,6 +533,7 @@ def fit_aae(
     checkpoint_path: str | Path | None = None,
     device: str | torch.device | None = None,
     metric: Literal["mse", "mae"] = "mae",
+    grad_clip: float | None = 1.0,
 ) -> dict[str, list[float]]:
     """Complete AAE training loop with early stopping.
 
@@ -560,6 +574,7 @@ def fit_aae(
             adversarial_weight=adversarial_weight,
             discriminator_updates_per_gen=discriminator_updates_per_gen,
             metric=metric,
+            grad_clip=grad_clip,
         )
         val_loss = validate_aae(model, val_loader, dev, metric=metric)
 

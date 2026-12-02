@@ -110,6 +110,7 @@ def train_single_seed(
     )
     loss_name = str(get_param(config, "training.loss", "mae"))
     metric = str(get_param(config, "training.reconstruction_metric", "mae"))
+    grad_clip = float(get_param(config, "training.grad_clip", 1.0))
 
     logger.info(
         "Training AAE (seed=%d) on %s, epochs=%d, patience=%d, lr=%.6g, disc_lr_factor=%.6g",
@@ -151,6 +152,7 @@ def train_single_seed(
         checkpoint_path=str(checkpoint_path) if checkpoint_path else None,
         device=dev,
         metric=metric,
+        grad_clip=grad_clip,
     )
     train_time_sec = time.time() - start_time
     best_epoch = int(history.get("best_epoch", len(history["val_loss"]))) if history else 0

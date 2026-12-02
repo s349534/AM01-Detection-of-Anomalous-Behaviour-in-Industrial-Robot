@@ -132,6 +132,7 @@ def train_and_evaluate_ae(
         get_param(config, "training.early_stopping.patience", 10)
     )
     min_delta = float(get_param(config, "training.early_stopping.min_delta", 1e-4))
+    grad_clip = float(get_param(config, "training.grad_clip", 1.0))
     num_workers = int(get_param(config, "training.num_workers", num_workers))
     loss_name = get_param(config, "training.loss", "mae")
     metric = get_param(config, "training.reconstruction_metric", "mae")
@@ -172,6 +173,7 @@ def train_and_evaluate_ae(
         weight_decay=weight_decay,
         patience=patience,
         min_delta=min_delta,
+        grad_clip=grad_clip,
         device=dev,
         loss=loss_name,
     )

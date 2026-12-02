@@ -76,6 +76,8 @@ training:
   train_split: 0.7
   val_split: 0.15
   slow_val_split: 0.5
+  # gradient clipping (max L2 norm), applied identically to AE and AAE
+  grad_clip: 1.0
 aae:
   training:
     reconstruction_weight: 1.0
