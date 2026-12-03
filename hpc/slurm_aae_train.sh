@@ -106,9 +106,9 @@ mkdir -p "${HOME_PROJECT}/reports/checkpoints" "${HOME_PROJECT}/reports/tables" 
 # Use --info=progress2 for visibility, no head truncation
 rsync -a --delete --info=progress2 \
     "${RESULTS_DIR}/reports/checkpoints/" "${HOME_PROJECT}/reports/checkpoints/"
-rsync -a --delete --info=progress2 \
+rsync -a --delete --info=progress2 --exclude='chronological/' \
     "${RESULTS_DIR}/reports/tables/" "${HOME_PROJECT}/reports/tables/"
-rsync -a --delete --info=progress2 \
+rsync -a --delete --info=progress2 --exclude='chronological/' \
     "${RESULTS_DIR}/reports/figures/" "${HOME_PROJECT}/reports/figures/"
 
 # Sync processed data
