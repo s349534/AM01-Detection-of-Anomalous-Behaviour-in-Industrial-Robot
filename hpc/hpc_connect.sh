@@ -525,6 +525,11 @@ EOFSRIPT
             scp "$(ssh_target):~/am01_project/reports/tables/${f}" \
                 "${PROJECT_ROOT}/reports/tables/" 2>/dev/null || true
         done
+        # Ablation subfolders (chronological split, AE control at W=64)
+        for d in chronological control_w64; do
+            scp -r "$(ssh_target):~/am01_project/reports/tables/${d}" \
+                "${PROJECT_ROOT}/reports/tables/" 2>/dev/null || true
+        done
         # Checkpoints
         for f in ae_baseline.pth ae_baseline_seed*.pth aae_final.pth aae_final_seed*.pth; do
             scp "$(ssh_target):~/am01_project/reports/checkpoints/${f}" \
