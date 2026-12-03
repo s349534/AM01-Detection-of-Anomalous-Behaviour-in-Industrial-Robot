@@ -526,7 +526,7 @@ EOFSRIPT
                 "${PROJECT_ROOT}/reports/tables/" 2>/dev/null || true
         done
         # Ablation subfolders (chronological split, AE control at W=64)
-        for d in chronological control_w64; do
+        for d in chronological control_w64 aae_latent; do
             scp -r "$(ssh_target):~/am01_project/reports/tables/${d}" \
                 "${PROJECT_ROOT}/reports/tables/" 2>/dev/null || true
         done

@@ -127,6 +127,8 @@ def train_and_evaluate_aae(
     loss_name = str(get_param(config, "training.loss", "mae"))
     metric = str(get_param(config, "training.reconstruction_metric", "mae"))
     grad_clip = float(get_param(config, "training.grad_clip", 1.0))
+    # Adam betas of the AAE encoder/decoder (default = PyTorch default, as the AE)
+    generator_betas = tuple(float(b) for b in get_param(config, "aae.training.generator_betas", [0.9, 0.999]))
 
     logger.info(
         "AAE Run %d (seed=%d): mode=%s, W=%d, latent_dim=%d, disc_hidden=%s, recon_w=%.2f, adv_w=%.4f, disc_lr_factor=%.6g, epochs=%d, metric=%s",
@@ -169,6 +171,7 @@ def train_and_evaluate_aae(
         device=dev,
         metric=metric,
         grad_clip=grad_clip,
+        generator_betas=generator_betas,
     )
     train_time_sec = time.time() - start_time
     best_epoch = int(history.get("best_epoch", len(history["val_loss"]))) if history else 0

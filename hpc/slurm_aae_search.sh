@@ -170,9 +170,9 @@ rm -f "${RESULTS_DIR}/reports/tables/aae_final_metrics.csv" \
       "${HOME_PROJECT}/reports/tables/aae_final_metrics.csv" 2>/dev/null || true
 
 # CSV + YAML + plots --delete: remove stale files not present in this run's output.
-rsync -a --delete --info=progress2 --exclude='chronological/' --exclude='control_w64/' \
+rsync -a --delete --info=progress2 --exclude='chronological/' --exclude='control_w64/' --exclude='aae_latent/' \
     "${RESULTS_DIR}/reports/tables/" "${HOME_PROJECT}/reports/tables/"
-rsync -a --delete --info=progress2 --exclude='chronological/' --exclude='control_w64/' \
+rsync -a --delete --info=progress2 --exclude='chronological/' --exclude='control_w64/' --exclude='aae_latent/' \
     "${RESULTS_DIR}/reports/figures/" "${HOME_PROJECT}/reports/figures/"
 
 # params_validated.yaml (produced by analyze_results)

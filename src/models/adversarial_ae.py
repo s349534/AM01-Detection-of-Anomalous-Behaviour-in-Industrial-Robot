@@ -536,11 +536,14 @@ def fit_aae(
     device: str | torch.device | None = None,
     metric: Literal["mse", "mae"] = "mae",
     grad_clip: float | None = 1.0,
+    generator_betas: tuple[float, float] = (0.9, 0.999),
 ) -> dict[str, list[float]]:
     """Complete AAE training loop with early stopping.
 
     The discriminator uses a separate learning rate equal to
-    ``learning_rate * discriminator_lr_factor``.
+    ``learning_rate * discriminator_lr_factor`` and Adam betas (0.5, 0.999).
+    ``generator_betas`` are the Adam betas of the encoder/decoder (default:
+    PyTorch default, same optimiser as the vanilla AE).
     """
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -551,7 +554,9 @@ def fit_aae(
     early_stopping = EarlyStopping(patience=patience, min_delta=min_delta)
 
     ae_params = list(model.encoder.parameters()) + list(model.decoder.parameters())
-    optimizer_ae = torch.optim.Adam(ae_params, lr=learning_rate, weight_decay=weight_decay)
+    optimizer_ae = torch.optim.Adam(
+        ae_params, lr=learning_rate, weight_decay=weight_decay, betas=tuple(generator_betas)
+    )
     optimizer_disc = torch.optim.Adam(model.discriminator.parameters(), lr=learning_rate * discriminator_lr_factor, betas=(0.5, 0.999))
 
     history: dict[str, list[float]] = {
