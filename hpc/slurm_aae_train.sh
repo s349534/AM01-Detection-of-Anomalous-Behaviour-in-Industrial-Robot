@@ -2,12 +2,12 @@
 #
 # slurm_aae_train.sh — SLURM batch job for final AAE training (§4.2)
 #
-# Runs the final training with validated hyperparameters across 3 seeds
+# Runs the final training with validated hyperparameters across 5 seeds
 # (same seeds as slurm_ae_train.sh -> paired AE vs AAE comparison),
 # saves the AAE checkpoint, and writes aae_final_metrics.csv.
 #
 # Usage:
-#   SEEDS="42 123 7" ./hpc_connect.sh batch hpc/slurm_aae_train.sh
+#   SEEDS="42 123 7 5 17" ./hpc_connect.sh batch hpc/slurm_aae_train.sh
 # ==============================================================================
 
 # ── SLURM Directives ────────────────────────────────────────────────────────
@@ -77,8 +77,8 @@ fi
 # so AE and AAE are trained on exactly the same preprocessed data.
 uv run python -m src.data.preprocessing --config config/params_validated.yaml
 
-# ── Phase 4.2: Final AAE training with validated HPs (3 seeds) ──────────────
-SEEDS="${SEEDS:-42 123 7}"
+# ── Phase 4.2: Final AAE training with validated HPs (5 seeds) ──────────────
+SEEDS="${SEEDS:-42 123 7 5 17}"
 # Remove AAE checkpoints of previous runs on scratch (e.g. other seeds)
 rm -f reports/checkpoints/aae_final*.pth
 echo "=== Phase 4.2: Final AAE training (seeds=${SEEDS}) ==="

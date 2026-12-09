@@ -11,7 +11,7 @@ After Fase 4.1 validation selects HP_AAE_best and writes
 
 Usage:
     python -m src.models.train_aae --config config/params_validated.yaml
-    python -m src.models.train_aae --config config/params_validated.yaml --seeds 42 123 7
+    python -m src.models.train_aae --config config/params_validated.yaml --seeds 42 123 7 5 17
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ from src.utils.visualization import plot_confusion_matrix
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SEEDS = [42, 123, 7]
+DEFAULT_SEEDS = [42, 123, 7, 5, 17]
 
 FINAL_METRICS_COLUMNS = [
     "seed",

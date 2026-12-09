@@ -321,10 +321,9 @@ def parse_args() -> argparse.Namespace:
         help="Explicitly do not resume (start fresh). Default behavior.",
     )
     parser.add_argument(
-        "--grid", choices=["base", "extended", "window"], default="base",
+        "--grid", choices=["base", "extended"], default="base",
         help="AAE grid: 'base' = 4 adversarial weights (default); "
-             "'extended' = 4 adversarial weights x 2 discriminator lr factors; "
-             "'window' = 4 adversarial weights x AAE window size {32, 64}",
+             "'extended' = 4 adversarial weights x 2 discriminator lr factors",
     )
     parser.add_argument(
         "--dry-run", action="store_true",

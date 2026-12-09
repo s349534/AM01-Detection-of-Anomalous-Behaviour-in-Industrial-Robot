@@ -11,7 +11,7 @@ After Fase 3.1 validation selects HP_AE_best and writes
 
 Usage:
     python -m src.models.train_ae --config config/params_validated.yaml
-    python -m src.models.train_ae --config config/params_validated.yaml --seeds 42 123 7
+    python -m src.models.train_ae --config config/params_validated.yaml --seeds 42 123 7 5 17
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ from src.utils.visualization import plot_confusion_matrix
 logger = logging.getLogger(__name__)
 
 # Nested validation: 3 runs with different seeds (§3.2)
-DEFAULT_SEEDS = [42, 123, 7]
+DEFAULT_SEEDS = [42, 123, 7, 5, 17]
 
 # Schema of reports/tables/ae_final_metrics.csv — TEST metrics only (the
 # validation metrics live in reports/tables/validation_results_ae.csv).
@@ -441,7 +441,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--seeds", type=int, nargs="+", default=None,
-        help="Seeds for nested validation (default: 42 123 7)",
+        help="Seeds for the final training (default: 42 123 7 5 17)",
     )
     parser.add_argument(
         "--device", type=str, default=None,

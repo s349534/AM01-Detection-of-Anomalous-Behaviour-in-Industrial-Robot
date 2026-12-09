@@ -1,4 +1,4 @@
-"""Tests for the AAE window grid (AAE-specific window size override)."""
+"""Tests for the AAE search space and the (optional) AAE window override."""
 from __future__ import annotations
 
 import csv
@@ -16,13 +16,11 @@ from src.validation.run_search_aae import CSV_COLUMNS
 from src.validation.search_space import get_search_space_aae
 
 
-def test_window_grid_has_8_configs():
-    space = get_search_space_aae("window")
-    assert space["aae.data.window_size"] == [32, 64]
-    n = 1
-    for values in space.values():
-        n *= len(values)
-    assert n == 8
+def test_aae_grid_does_not_search_window_or_latent():
+    # The AAE inherits W and latent_dim from the validated AE
+    for grid in ("base", "extended"):
+        space = get_search_space_aae(grid)
+        assert not any("window_size" in k or "latent_dim" in k for k in space)
 
 
 def test_resolve_aae_config_overrides_only_copy():
