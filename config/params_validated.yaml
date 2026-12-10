@@ -23,7 +23,7 @@ data:
   normal_data_path: data/raw/KukaNormal.npy
   slow_data_path: data/raw/KukaSlow.npy
   column_names_path: data/raw/KukaColumnNames.npy
-  window_size: 32
+  window_size: 64
   normalization: minmax
   clip_out_of_range: true
   augmentation: false
@@ -47,7 +47,7 @@ data:
       test_anomaly: 0.5
 model:
   input_dim: 85
-  latent_dim: 8
+  latent_dim: 16
   encoder:
     conv_channels:
     - 64
@@ -80,7 +80,7 @@ training:
 aae:
   training:
     reconstruction_weight: 1.0
-    adversarial_weight: 0.003
+    adversarial_weight: 0.001
     discriminator_updates_per_gen: 1
     discriminator_lr_factor: 0.1
   discriminator:
