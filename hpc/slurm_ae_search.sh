@@ -43,6 +43,9 @@ export UV_NO_SYNC=1
 # Resolve N_ITER / MAX_VAL_EPOCHS from env (with defaults)
 # N_ITER: if not set, runs exhaustive search (all combinations)
 N_ITER="${N_ITER:-}"
+# AE_GRID: base (9 configs, default) | capacity (18 configs: W x latent x encoder channels)
+AE_GRID="${AE_GRID:-base}"
+echo "AE_GRID: ${AE_GRID}"
 # MAX_VAL_EPOCHS: if not set, uses training.validation_epochs from the params YAML
 # (same epoch budget as the final training -> coherent model selection)
 MAX_VAL_EPOCHS="${MAX_VAL_EPOCHS:-}"
@@ -130,7 +133,7 @@ uv run python -m src.data.preprocessing --config config/params.yaml
 # Build command args for run_search_ae
 # --seed is for ParameterSampler sampling only; training seeds are fixed: [7, 42, 123]
 # (--val-seeds) per config (§4.8.6)
-SEARCH_ARGS=("--seed" "42" "--no-resume")
+SEARCH_ARGS=("--seed" "42" "--no-resume" "--grid" "${AE_GRID}")
 if [[ -n "${MAX_VAL_EPOCHS}" ]]; then
     SEARCH_ARGS+=("--max-val-epochs" "${MAX_VAL_EPOCHS}")
 fi

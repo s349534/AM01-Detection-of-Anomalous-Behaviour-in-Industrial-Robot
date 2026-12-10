@@ -41,6 +41,7 @@ from src.utils.config import get_param
 from src.utils.device import check_cuda_available
 from src.evaluation.metrics import calculate_auc
 from src.utils.seed import set_seed
+from src.validation.search_space import format_channels
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +203,7 @@ def train_and_evaluate_ae(
         "run_id": run_id,
         "W": window_size,
         "latent_dim": latent_dim,
+        "encoder_channels": format_channels(enc_channels),
         "val_roc_auc": round(val_auc["roc_auc"], 6),
         "val_pr_auc": round(val_auc["pr_auc"], 6),
         "best_epoch": best_epoch,

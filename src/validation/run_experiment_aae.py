@@ -29,6 +29,7 @@ from src.utils.config import get_param
 from src.utils.device import check_cuda_available
 from src.evaluation.metrics import calculate_auc
 from src.utils.seed import set_seed
+from src.validation.search_space import format_channels
 
 logger = logging.getLogger(__name__)
 
@@ -129,11 +130,15 @@ def train_and_evaluate_aae(
     grad_clip = float(get_param(config, "training.grad_clip", 1.0))
     # Adam betas of the AAE encoder/decoder (default = PyTorch default, as the AE)
     generator_betas = tuple(float(b) for b in get_param(config, "aae.training.generator_betas", [0.9, 0.999]))
+    # Reconstruction-only epochs before the adversarial term (AAE-only HP, default 0)
+    warmup_epochs = int(get_param(config, "aae.training.warmup_epochs", 0))
 
     logger.info(
-        "AAE Run %d (seed=%d): mode=%s, W=%d, latent_dim=%d, disc_hidden=%s, recon_w=%.2f, adv_w=%.4f, disc_lr_factor=%.6g, epochs=%d, metric=%s",
-        run_id, seed, adversarial_mode, window_size, latent_dim, list(disc_hidden),
-        reconstruction_weight, adversarial_weight, disc_lr_factor, epochs, metric,
+        "AAE Run %d (seed=%d): mode=%s, W=%d, latent_dim=%d, channels=%s, disc_hidden=%s, recon_w=%.2f, adv_w=%.4f, disc_lr_factor=%.6g, warmup=%d, epochs=%d, metric=%s",
+        run_id, seed, adversarial_mode, window_size, latent_dim,
+        format_channels(get_param(config, "model.encoder.conv_channels", [64, 32, 16])),
+        list(disc_hidden), reconstruction_weight, adversarial_weight, disc_lr_factor,
+        warmup_epochs, epochs, metric,
     )
 
     # --- Build dataloaders (train, val_normal, val_anomaly) ---
@@ -172,6 +177,7 @@ def train_and_evaluate_aae(
         metric=metric,
         grad_clip=grad_clip,
         generator_betas=generator_betas,
+        warmup_epochs=warmup_epochs,
     )
     train_time_sec = time.time() - start_time
     best_epoch = int(history.get("best_epoch", len(history["val_loss"]))) if history else 0
@@ -199,7 +205,9 @@ def train_and_evaluate_aae(
         "reconstruction_weight": round(reconstruction_weight, 6),
         "adversarial_weight": round(adversarial_weight, 6),
         "discriminator_lr_factor": round(disc_lr_factor, 6),
+        "warmup_epochs": warmup_epochs,
         "W": window_size,
+        "encoder_channels": format_channels(get_param(config, "model.encoder.conv_channels", [64, 32, 16])),
         "adversarial_mode": adversarial_mode,
         "discriminator_hidden_layers": str(list(disc_hidden)),
         "val_roc_auc": round(val_roc_auc, 6),

@@ -10,6 +10,7 @@
 #   MAX_VAL_EPOCHS=50 ./hpc_connect.sh batch hpc/slurm_aae_search.sh            # exhaustive (default)
 #   N_ITER=15 MAX_VAL_EPOCHS=50 ./hpc_connect.sh batch hpc/slurm_aae_search.sh # random subset
 #   AAE_GRID=extended ./hpc_connect.sh batch hpc/slurm_aae_search.sh           # 8 configs (adv_w x lr_D factor)
+#   AAE_GRID=tuned ./hpc_connect.sh batch hpc/slurm_aae_search.sh              # 12 configs (adv_w x lr_D factor x warm-up)
 # ==============================================================================
 
 # ── SLURM Directives ────────────────────────────────────────────────────────
@@ -42,7 +43,7 @@ echo "Allocated GPU (SLURM GRES): CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-u
 # Resolve N_ITER / MAX_VAL_EPOCHS from env (with defaults)
 # N_ITER: if not set, runs exhaustive search (all 30 combinations)
 N_ITER="${N_ITER:-}"
-# AAE_GRID: base (4 configs, default) | extended (8 configs: adv_w x discriminator lr factor)
+# AAE_GRID: base (4 configs, default) | extended (8: adv_w x lr_D factor) | tuned (12: adv_w x lr_D factor x warm-up)
 AAE_GRID="${AAE_GRID:-base}"
 # MAX_VAL_EPOCHS: if not set, uses training.validation_epochs from the params YAML
 # (same epoch budget as the final training -> coherent model selection)

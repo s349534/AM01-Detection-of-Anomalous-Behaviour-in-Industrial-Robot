@@ -83,6 +83,8 @@ aae:
     adversarial_weight: 0.001
     discriminator_updates_per_gen: 1
     discriminator_lr_factor: 0.1
+    # reconstruction-only epochs before the adversarial term (validated by the 'tuned' AAE grid)
+    warmup_epochs: 0
   discriminator:
     mode: output
     conv_channels:

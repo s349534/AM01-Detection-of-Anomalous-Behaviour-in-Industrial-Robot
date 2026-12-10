@@ -537,6 +537,7 @@ def fit_aae(
     metric: Literal["mse", "mae"] = "mae",
     grad_clip: float | None = 1.0,
     generator_betas: tuple[float, float] = (0.9, 0.999),
+    warmup_epochs: int = 0,
 ) -> dict[str, list[float]]:
     """Complete AAE training loop with early stopping.
 
@@ -544,7 +545,15 @@ def fit_aae(
     ``learning_rate * discriminator_lr_factor`` and Adam betas (0.5, 0.999).
     ``generator_betas`` are the Adam betas of the encoder/decoder (default:
     PyTorch default, same optimiser as the vanilla AE).
+
+    ``warmup_epochs``: for the first N epochs the encoder/decoder is trained on
+    reconstruction only (adversarial weight 0), while the discriminator keeps
+    learning, so the adversarial term starts from sensible reconstructions and
+    an already informative discriminator. Early stopping only starts after the
+    warm-up: the restored "best" weights are always adversarially trained, never
+    a plain AE. Counts within ``epochs``. Default 0 = previous behaviour.
     """
+    warmup_epochs = max(0, int(warmup_epochs))
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
     dev = torch.device(device)
@@ -571,6 +580,7 @@ def fit_aae(
         ckpt_path.parent.mkdir(parents=True, exist_ok=True)
 
     for epoch in range(1, epochs + 1):
+        in_warmup = epoch <= warmup_epochs
         tr_total, tr_recon, tr_adv = train_epoch_aae(
             model=model,
             dataloader=train_loader,
@@ -578,7 +588,7 @@ def fit_aae(
             optimizer_disc=optimizer_disc,
             device=dev,
             reconstruction_weight=reconstruction_weight,
-            adversarial_weight=adversarial_weight,
+            adversarial_weight=0.0 if in_warmup else adversarial_weight,
             discriminator_updates_per_gen=discriminator_updates_per_gen,
             metric=metric,
             grad_clip=grad_clip,
@@ -597,6 +607,11 @@ def fit_aae(
             )
             import sys
             sys.stdout.flush()
+
+        if in_warmup:
+            if epoch == warmup_epochs:
+                logger.info("Warm-up finished at epoch %d: adversarial term on", epoch)
+            continue
 
         if early_stopping(val_loss, model, epoch=epoch):
             logger.info("Early stopping triggered at epoch %d", epoch)

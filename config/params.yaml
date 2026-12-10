@@ -73,6 +73,8 @@ aae:
     adversarial_weight: 0.01
     discriminator_updates_per_gen: 1
     discriminator_lr_factor: 0.1
+    # reconstruction-only epochs before the adversarial term (validated by the 'tuned' AAE grid)
+    warmup_epochs: 0
   discriminator:
     # output: discriminator on windows (real x vs reconstruction x_hat), hinge loss
     # latent: Makhzani prior-matching discriminator on z (previous version)
