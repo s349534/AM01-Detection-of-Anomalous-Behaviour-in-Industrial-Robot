@@ -47,12 +47,12 @@ data:
       test_anomaly: 0.5
 model:
   input_dim: 85
-  latent_dim: 16
+  latent_dim: 32
   encoder:
     conv_channels:
+    - 128
     - 64
     - 32
-    - 16
     conv_kernels:
     - 5
     - 3
@@ -80,11 +80,10 @@ training:
 aae:
   training:
     reconstruction_weight: 1.0
-    adversarial_weight: 0.001
+    adversarial_weight: 0.0003
     discriminator_updates_per_gen: 1
     discriminator_lr_factor: 0.1
-    # reconstruction-only epochs before the adversarial term (validated by the 'tuned' AAE grid)
-    warmup_epochs: 0
+    warmup_epochs: 20
   discriminator:
     mode: output
     conv_channels:
