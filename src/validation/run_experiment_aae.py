@@ -24,11 +24,12 @@ import torch
 
 from src.data.dataset import build_dataloaders
 from src.models.inference import compute_errors_on_loader
-from src.models.adversarial_ae import AdversarialAutoencoder, fit_aae
+from src.models.adversarial_ae import AdversarialAutoencoder, fit_aae, resolve_aae_config
 from src.utils.config import get_param
 from src.utils.device import check_cuda_available
 from src.evaluation.metrics import calculate_auc
 from src.utils.seed import set_seed
+from src.validation.search_space import format_channels
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +82,7 @@ def train_and_evaluate_aae(
             raise
 
     # --- Extract hyperparameters ---
+    config = resolve_aae_config(config)  # aae.data.window_size -> data.window_size
     window_size = int(get_param(config, "data.window_size", 256))
     latent_dim = int(get_param(config, "model.latent_dim", 16))
     # Read discriminator hidden layers from aae.discriminator (new unified config)
@@ -89,52 +91,54 @@ def train_and_evaluate_aae(
         get_param(config, "aae.discriminator.hidden_layers", get_param(config, "model.discriminator.hidden_layers", [32, 16]))
     )
     batch_size = int(get_param(config, "training.batch_size", 256))
-    # CLI max_val_epochs has priority over config validation_epochs
+    # Use validation_epochs from config; CLI max_val_epochs overrides if provided
+    val_epochs_cfg = get_param(config, "training.validation_epochs", None)
     if max_val_epochs is not None:
         epochs = int(max_val_epochs)
+    elif val_epochs_cfg is not None:
+        epochs = int(val_epochs_cfg)
     else:
-        val_epochs_cfg = get_param(config, "training.validation_epochs", None)
-        if val_epochs_cfg is not None:
-            epochs = int(val_epochs_cfg)
-        else:
-            raise ValueError("training.validation_epochs not set in config and --max-val-epochs not provided")
+        raise ValueError("training.validation_epochs not set in config and --max-val-epochs not provided")
     lr = float(get_param(config, "training.learning_rate", 1e-3))
     weight_decay = float(get_param(config, "training.weight_decay", 0.0))
     patience = patience if patience is not None else int(
         get_param(config, "training.early_stopping.patience", 10)
     )
     min_delta = float(get_param(config, "training.early_stopping.min_delta", 1e-4))
-    reconstruction_weight_raw = get_param(config, "aae.training.reconstruction_weight")
-    if reconstruction_weight_raw is None:
-        raise KeyError("Chiave mancante: aae.training.reconstruction_weight")
-    reconstruction_weight = float(reconstruction_weight_raw)
-
-    adversarial_weight_raw = get_param(config, "aae.training.adversarial_weight")
-    if adversarial_weight_raw is None:
-        raise KeyError("Chiave mancante: aae.training.adversarial_weight")
-    adversarial_weight = float(adversarial_weight_raw)
-
-    disc_updates_per_gen_raw = get_param(config, "aae.training.discriminator_updates_per_gen")
-    if disc_updates_per_gen_raw is None:
-        raise KeyError("Chiave mancante: aae.training.discriminator_updates_per_gen")
-    disc_updates_per_gen = int(disc_updates_per_gen_raw)
-
-    disc_lr_factor_raw = get_param(config, "aae.training.discriminator_lr_factor")
-    if disc_lr_factor_raw is None:
-        raise KeyError("Chiave mancante: aae.training.discriminator_lr_factor")
-    disc_lr_factor = float(disc_lr_factor_raw)
-    generator_betas_raw = get_param(config, "aae.training.generator_betas", [0.5, 0.999])
-    generator_betas = tuple(generator_betas_raw)
-    discriminator_betas_raw = get_param(config, "aae.training.discriminator_betas", [0.5, 0.999])
-    discriminator_betas = tuple(discriminator_betas_raw)
-    grad_clip = float(get_param(config, "training.grad_clip", 1.0))
+    # Search samples write training.*; fall back to the validated aae.training.*
+    reconstruction_weight = float(
+        get_param(config, "training.reconstruction_weight",
+                  get_param(config, "aae.training.reconstruction_weight", 1.0))
+    )
+    adversarial_weight = float(
+        get_param(config, "training.adversarial_weight",
+                  get_param(config, "aae.training.adversarial_weight", 0.01))
+    )
+    adversarial_mode = str(get_param(config, "aae.discriminator.mode", "latent"))
+    disc_updates_per_gen = int(
+        get_param(config, "training.discriminator_updates_per_gen", 1)
+    )
+    disc_lr_factor = float(
+        get_param(
+            config,
+            "aae.training.discriminator_lr_factor",
+            get_param(config, "training.discriminator_lr_factor", 0.1),
+        )
+    )
     loss_name = str(get_param(config, "training.loss", "mae"))
     metric = str(get_param(config, "training.reconstruction_metric", "mae"))
+    grad_clip = float(get_param(config, "training.grad_clip", 1.0))
+    # Adam betas of the AAE encoder/decoder (default = PyTorch default, as the AE)
+    generator_betas = tuple(float(b) for b in get_param(config, "aae.training.generator_betas", [0.9, 0.999]))
+    # Reconstruction-only epochs before the adversarial term (AAE-only HP, default 0)
+    warmup_epochs = int(get_param(config, "aae.training.warmup_epochs", 0))
 
     logger.info(
-        "AAE Run %d (seed=%d): W=%d, latent_dim=%d, disc_hidden=%s, recon_w=%.2f, adv_w=%.3f, disc_lr_factor=%.6g, epochs=%d",
-        run_id, seed, window_size, latent_dim, list(disc_hidden),
-        reconstruction_weight, adversarial_weight, disc_lr_factor, epochs,
+        "AAE Run %d (seed=%d): mode=%s, W=%d, latent_dim=%d, channels=%s, disc_hidden=%s, recon_w=%.2f, adv_w=%.4f, disc_lr_factor=%.6g, warmup=%d, epochs=%d, metric=%s",
+        run_id, seed, adversarial_mode, window_size, latent_dim,
+        format_channels(get_param(config, "model.encoder.conv_channels", [64, 32, 16])),
+        list(disc_hidden), reconstruction_weight, adversarial_weight, disc_lr_factor,
+        warmup_epochs, epochs, metric,
     )
 
     # --- Build dataloaders (train, val_normal, val_anomaly) ---
@@ -153,7 +157,7 @@ def train_and_evaluate_aae(
     model = AdversarialAutoencoder.from_config(config)
     model.to(dev)
 
-    # --- Train (early stopping on val_normal reconstruction loss) ---
+    # --- Train (early stopping on val_normal) ---
     start_time = time.time()
     history = fit_aae(
         model=model,
@@ -171,12 +175,12 @@ def train_and_evaluate_aae(
         checkpoint_path=None,
         device=dev,
         metric=metric,
-        generator_betas=generator_betas,
-        discriminator_betas=discriminator_betas,
         grad_clip=grad_clip,
+        generator_betas=generator_betas,
+        warmup_epochs=warmup_epochs,
     )
     train_time_sec = time.time() - start_time
-    best_epoch = history["best_epoch"]
+    best_epoch = int(history.get("best_epoch", len(history["val_loss"]))) if history else 0
 
     # --- Compute validation AUC (val_normal + val_anomaly) ---
     val_normal_errors = compute_errors_on_loader(model, val_normal_loader, dev, metric=metric)
@@ -200,6 +204,11 @@ def train_and_evaluate_aae(
         "run_id": run_id,
         "reconstruction_weight": round(reconstruction_weight, 6),
         "adversarial_weight": round(adversarial_weight, 6),
+        "discriminator_lr_factor": round(disc_lr_factor, 6),
+        "warmup_epochs": warmup_epochs,
+        "W": window_size,
+        "encoder_channels": format_channels(get_param(config, "model.encoder.conv_channels", [64, 32, 16])),
+        "adversarial_mode": adversarial_mode,
         "discriminator_hidden_layers": str(list(disc_hidden)),
         "val_roc_auc": round(val_roc_auc, 6),
         "val_pr_auc": round(val_pr_auc, 6),

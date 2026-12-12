@@ -11,7 +11,7 @@ After Fase 4.1 validation selects HP_AAE_best and writes
 
 Usage:
     python -m src.models.train_aae --config config/params_validated.yaml
-    python -m src.models.train_aae --config config/params_validated.yaml --seeds 42 123 7
+    python -m src.models.train_aae --config config/params_validated.yaml --seeds 42 123 7 5 17
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ import torch
 
 from src.data.dataset import build_dataloaders
 from src.models.inference import compute_errors_on_loader
-from src.models.adversarial_ae import AdversarialAutoencoder, fit_aae
+from src.models.adversarial_ae import AdversarialAutoencoder, fit_aae, resolve_aae_config
 from src.evaluation.metrics import calculate_auc, evaluate_threshold
 from src.evaluation.threshold import calibrate_threshold
 from src.utils.config import get_param, load_config
@@ -38,7 +38,7 @@ from src.utils.visualization import plot_confusion_matrix
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SEEDS = [42, 123, 7]
+DEFAULT_SEEDS = [42, 123, 7, 5, 17]
 
 FINAL_METRICS_COLUMNS = [
     "seed",
@@ -84,7 +84,9 @@ def train_single_seed(
         device = "cuda" if torch.cuda.is_available() else "cpu"
     dev = torch.device(device)
 
+    config = resolve_aae_config(config)  # aae.data.window_size -> data.window_size
     window_size = int(get_param(config, "data.window_size", 256))
+    logger.info("AAE window_size W=%d", window_size)
     batch_size = int(get_param(config, "training.batch_size", 256))
     epochs = int(get_param(config, "training.epochs", 200))
     lr = float(get_param(config, "training.learning_rate", 1e-3))
@@ -108,13 +110,13 @@ def train_single_seed(
             get_param(config, "training.discriminator_lr_factor", 0.1),
         )
     )
-    generator_betas_raw = get_param(config, "aae.training.generator_betas", [0.5, 0.999])
-    generator_betas = tuple(generator_betas_raw)
-    discriminator_betas_raw = get_param(config, "aae.training.discriminator_betas", [0.5, 0.999])
-    discriminator_betas = tuple(discriminator_betas_raw)
-    grad_clip = float(get_param(config, "training.grad_clip", 1.0))
     loss_name = str(get_param(config, "training.loss", "mae"))
     metric = str(get_param(config, "training.reconstruction_metric", "mae"))
+    grad_clip = float(get_param(config, "training.grad_clip", 1.0))
+    # Adam betas of the AAE encoder/decoder (default = PyTorch default, as the AE)
+    generator_betas = tuple(float(b) for b in get_param(config, "aae.training.generator_betas", [0.9, 0.999]))
+    # Reconstruction-only epochs before the adversarial term (AAE-only HP, default 0)
+    warmup_epochs = int(get_param(config, "aae.training.warmup_epochs", 0))
 
     logger.info(
         "Training AAE (seed=%d) on %s, epochs=%d, patience=%d, lr=%.6g, disc_lr_factor=%.6g",
@@ -156,12 +158,12 @@ def train_single_seed(
         checkpoint_path=str(checkpoint_path) if checkpoint_path else None,
         device=dev,
         metric=metric,
-        generator_betas=generator_betas,
-        discriminator_betas=discriminator_betas,
         grad_clip=grad_clip,
+        generator_betas=generator_betas,
+        warmup_epochs=warmup_epochs,
     )
     train_time_sec = time.time() - start_time
-    best_epoch = history["best_epoch"]
+    best_epoch = int(history.get("best_epoch", len(history["val_loss"]))) if history else 0
 
     # --- Validation AUC for model selection ---
     val_normal_errors = compute_errors_on_loader(model, val_normal_loader, dev, metric=metric)

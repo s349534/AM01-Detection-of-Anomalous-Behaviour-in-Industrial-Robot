@@ -1,7 +1,19 @@
 """Adversarial Autoencoder (AAE) for anomaly detection (project_plan.md §4.0).
 
-Extends the vanilla ``SequenceAutoencoder`` (Fase 3) by adding a discriminator
-that regularises the latent space to match a standard Gaussian prior ``N(0, I)``.
+Extends the vanilla ``SequenceAutoencoder`` (Fase 3) by adding a discriminator.
+Two adversarial modes are supported (``aae.discriminator.mode``):
+
+- ``"output"`` (used for the final AE vs AAE comparison): the discriminator
+  works in data space and judges whether a window is a *real normal window*
+  ``x`` or a *reconstruction* ``x_hat``. The generator (encoder + decoder) is
+  pushed to produce reconstructions that look like realistic normal behaviour,
+  which enlarges the reconstruction gap on anomalous windows. Hinge loss +
+  spectral normalisation.
+- ``"latent"``: Makhzani et al. (2015). The discriminator regularises the latent
+  code to match a standard Gaussian prior ``N(0, I)``.
+
+In both modes the anomaly score is the reconstruction error, exactly as for the
+vanilla AE: the only difference between AE and AAE is the adversarial term.
 
 Architecture overview:
 ----------------------
@@ -23,6 +35,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any, Literal
+
+import copy
 
 import torch
 import torch.nn as nn
@@ -113,6 +127,62 @@ class Discriminator(nn.Module):
             raise ValueError(f"Expected 2D or 3D tensor, got shape {z.shape}")
 
 
+class OutputDiscriminator(nn.Module):
+    """Convolutional discriminator on windows (data space).
+
+    Maps a window ``(B, input_dim, W)`` to an unbounded scalar score ``(B, 1)``:
+    high = "real normal window", low = "reconstruction". Each block is
+    ``Conv1d(k=4, stride=2)`` with spectral normalisation, BatchNorm from the
+    second block on, and ``LeakyReLU(0.2)``. Trained with the hinge loss.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 85,
+        window_size: int = 32,
+        conv_channels: tuple[int, ...] = (32, 64, 128),
+        negative_slope: float = 0.2,
+    ) -> None:
+        super().__init__()
+        from torch.nn.utils.parametrizations import spectral_norm
+
+        n_blocks = len(conv_channels)
+        if window_size % (2 ** n_blocks) != 0:
+            raise ValueError(
+                f"window_size ({window_size}) must be divisible by 2**{n_blocks} "
+                f"for an OutputDiscriminator with {n_blocks} stride-2 blocks."
+            )
+        self.input_dim = input_dim
+        self.window_size = window_size
+        self.conv_channels = tuple(conv_channels)
+
+        layers: list[nn.Module] = []
+        in_c = input_dim
+        for i, c in enumerate(conv_channels):
+            layers.append(spectral_norm(nn.Conv1d(in_c, c, kernel_size=4, stride=2, padding=1)))
+            if i > 0:
+                layers.append(nn.BatchNorm1d(c))
+            layers.append(nn.LeakyReLU(negative_slope))
+            in_c = c
+        self.conv = nn.Sequential(*layers)
+        flat = (window_size // (2 ** n_blocks)) * conv_channels[-1]
+        self.fc = spectral_norm(nn.Linear(flat, 1))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Score windows of shape ``(B, input_dim, W)`` -> ``(B, 1)``."""
+        return self.fc(self.conv(x).flatten(1))
+
+
+def hinge_loss_discriminator(d_real: torch.Tensor, d_fake: torch.Tensor) -> torch.Tensor:
+    """Hinge loss for the discriminator: real -> score >= 1, fake -> score <= -1."""
+    return torch.relu(1.0 - d_real).mean() + torch.relu(1.0 + d_fake).mean()
+
+
+def hinge_loss_generator(d_fake: torch.Tensor) -> torch.Tensor:
+    """Hinge loss for the generator: push the discriminator score of fakes up."""
+    return -d_fake.mean()
+
+
 # ---------------------------------------------------------------------------
 # 2. Adversarial Autoencoder Orchestrator
 # ---------------------------------------------------------------------------
@@ -133,8 +203,14 @@ class AdversarialAutoencoder(nn.Module):
         activation: str = "relu",
         discriminator_hidden: tuple[int, ...] = (32, 16),
         discriminator_activation: str = "leaky_relu",
+        adversarial_mode: Literal["latent", "output"] = "latent",
+        discriminator_conv_channels: tuple[int, ...] = (32, 64, 128),
     ) -> None:
         super().__init__()
+        if adversarial_mode not in ("latent", "output"):
+            raise ValueError(f"adversarial_mode must be 'latent' or 'output', got '{adversarial_mode}'")
+        self.adversarial_mode = adversarial_mode
+        self.discriminator_conv_channels = tuple(discriminator_conv_channels)
         self.input_dim = input_dim
         self.window_size = window_size
         self.latent_dim = latent_dim
@@ -165,12 +241,20 @@ class AdversarialAutoencoder(nn.Module):
         )
 
         # --- Adversarial discriminator ---
-        self.discriminator = Discriminator(
-            latent_dim=latent_dim,
-            hidden_layers=self.discriminator_hidden,
-            activation=discriminator_activation,
-            use_sigmoid=True,
-        )
+        self.discriminator: nn.Module
+        if adversarial_mode == "output":
+            self.discriminator = OutputDiscriminator(
+                input_dim=input_dim,
+                window_size=window_size,
+                conv_channels=self.discriminator_conv_channels,
+            )
+        else:
+            self.discriminator = Discriminator(
+                latent_dim=latent_dim,
+                hidden_layers=self.discriminator_hidden,
+                activation=discriminator_activation,
+                use_sigmoid=True,
+            )
 
     def _format_input(self, x: torch.Tensor) -> tuple[torch.Tensor, bool]:
         if x.ndim != 3:
@@ -210,7 +294,8 @@ class AdversarialAutoencoder(nn.Module):
         return x_hat
 
     def discriminate(self, z: torch.Tensor) -> torch.Tensor:
-        """Run discriminator on latent representations."""
+        """Run the discriminator (on latent codes in ``latent`` mode, on windows
+        ``(B, input_dim, W)`` in ``output`` mode)."""
         return self.discriminator(z)
 
     def compute_reconstruction_error(
@@ -258,7 +343,7 @@ class AdversarialAutoencoder(nn.Module):
         pool_size = int(get_param(config, "model.encoder.pool_size", 2))
         activation = str(get_param(config, "model.encoder.activation", "relu"))
 
-        # Read discriminator params from aae.discriminator (new unified config)
+        # Read discriminator params from aae.discriminator (new unified config) 
         # with fallback to model.discriminator (legacy)
         disc_hidden = tuple(
             get_param(config, "aae.discriminator.hidden_layers", get_param(config, "model.discriminator.hidden_layers", [32, 16]))
@@ -266,6 +351,8 @@ class AdversarialAutoencoder(nn.Module):
         disc_act = str(
             get_param(config, "aae.discriminator.activation", get_param(config, "model.discriminator.activation", "leaky_relu"))
         )
+        adversarial_mode = str(get_param(config, "aae.discriminator.mode", "latent"))
+        disc_conv = tuple(get_param(config, "aae.discriminator.conv_channels", [32, 64, 128]))
 
         return cls(
             input_dim=input_dim,
@@ -277,6 +364,8 @@ class AdversarialAutoencoder(nn.Module):
             activation=activation,
             discriminator_hidden=disc_hidden,
             discriminator_activation=disc_act,
+            adversarial_mode=adversarial_mode,  # type: ignore[arg-type]
+            discriminator_conv_channels=disc_conv,
         )
 
 
@@ -289,11 +378,11 @@ def train_epoch_aae(
     optimizer_ae: torch.optim.Optimizer,
     optimizer_disc: torch.optim.Optimizer,
     device: torch.device,
-    grad_clip: float = 1.0,
     reconstruction_weight: float = 1.0,
     adversarial_weight: float = 0.1,
     discriminator_updates_per_gen: int = 1,
     metric: Literal["mse", "mae"] = "mae",
+    grad_clip: float | None = 1.0,
 ) -> tuple[float, float, float]:
     """Train AAE for one epoch with alternating Phase D and Phase G updates."""
     model.train()
@@ -302,10 +391,16 @@ def train_epoch_aae(
     total_adv_loss = 0.0
     total_samples = 0
 
-    ae_params = list(model.encoder.parameters()) + list(model.decoder.parameters())
-
     bce = nn.BCELoss()
     rec_criterion = nn.L1Loss() if metric == "mae" else nn.MSELoss()
+
+    # Gradient clipping: same max-norm as the vanilla AE (training.grad_clip)
+    ae_params = list(model.encoder.parameters()) + list(model.decoder.parameters())
+    disc_params = list(model.discriminator.parameters())
+
+    def _clip(params: list[nn.Parameter]) -> None:
+        if grad_clip is not None and grad_clip > 0:
+            torch.nn.utils.clip_grad_norm_(params, grad_clip)
 
     for batch in dataloader:
         x = batch[0] if isinstance(batch, (list, tuple)) else batch
@@ -313,6 +408,39 @@ def train_epoch_aae(
         bs = x.size(0)
 
         x_conv, _ = model._format_input(x)
+
+        if model.adversarial_mode == "output":
+            # --------------------------------------------------------------
+            # Phase 1: discriminator on windows (real x vs reconstruction)
+            # --------------------------------------------------------------
+            for _ in range(discriminator_updates_per_gen):
+                optimizer_disc.zero_grad()
+                with torch.no_grad():
+                    x_fake = model.decode(model.encode(x_conv))
+                loss_disc = hinge_loss_discriminator(
+                    model.discriminate(x_conv), model.discriminate(x_fake)
+                )
+                loss_disc.backward()
+                _clip(disc_params)
+                optimizer_disc.step()
+
+            # --------------------------------------------------------------
+            # Phase 2: generator = reconstruction + fool the discriminator
+            # --------------------------------------------------------------
+            optimizer_ae.zero_grad()
+            x_hat = model.decode(model.encode(x_conv))
+            loss_recon = rec_criterion(x_hat, x_conv)
+            loss_adv = hinge_loss_generator(model.discriminate(x_hat))
+            loss_ae = reconstruction_weight * loss_recon + adversarial_weight * loss_adv
+            loss_ae.backward()
+            _clip(ae_params)
+            optimizer_ae.step()
+
+            total_loss += loss_ae.item() * bs
+            total_recon_loss += loss_recon.item() * bs
+            total_adv_loss += loss_adv.item() * bs
+            total_samples += bs
+            continue
 
         # ------------------------------------------------------------------
         # Phase 1: Discriminator updates
@@ -334,7 +462,7 @@ def train_epoch_aae(
             loss_disc = (loss_d_real + loss_d_fake) / 2.0
 
             loss_disc.backward()
-            torch.nn.utils.clip_grad_norm_(model.discriminator.parameters(), grad_clip)
+            _clip(disc_params)
             optimizer_disc.step()
 
         # ------------------------------------------------------------------
@@ -351,7 +479,7 @@ def train_epoch_aae(
 
         loss_ae = reconstruction_weight * loss_recon + adversarial_weight * loss_adv
         loss_ae.backward()
-        torch.nn.utils.clip_grad_norm_(ae_params, grad_clip)
+        _clip(ae_params)
         optimizer_ae.step()
 
         total_loss += loss_ae.item() * bs
@@ -395,9 +523,6 @@ def fit_aae(
     model: AdversarialAutoencoder,
     train_loader: DataLoader,
     val_loader: DataLoader,
-    generator_betas: tuple[float, float] = (0.5, 0.999),
-    discriminator_betas: tuple[float, float] = (0.5, 0.999),
-    grad_clip: float = 1.0,
     epochs: int = 100,
     learning_rate: float = 1e-3,
     weight_decay: float = 0.0,
@@ -410,25 +535,38 @@ def fit_aae(
     checkpoint_path: str | Path | None = None,
     device: str | torch.device | None = None,
     metric: Literal["mse", "mae"] = "mae",
+    grad_clip: float | None = 1.0,
+    generator_betas: tuple[float, float] = (0.9, 0.999),
+    warmup_epochs: int = 0,
 ) -> dict[str, list[float]]:
     """Complete AAE training loop with early stopping.
 
     The discriminator uses a separate learning rate equal to
-    ``learning_rate * discriminator_lr_factor``.
+    ``learning_rate * discriminator_lr_factor`` and Adam betas (0.5, 0.999).
+    ``generator_betas`` are the Adam betas of the encoder/decoder (default:
+    PyTorch default, same optimiser as the vanilla AE).
 
-    Early stopping monitors validation reconstruction loss (mode="min").
+    ``warmup_epochs``: for the first N epochs the encoder/decoder is trained on
+    reconstruction only (adversarial weight 0), while the discriminator keeps
+    learning, so the adversarial term starts from sensible reconstructions and
+    an already informative discriminator. Early stopping only starts after the
+    warm-up: the restored "best" weights are always adversarially trained, never
+    a plain AE. Counts within ``epochs``. Default 0 = previous behaviour.
     """
+    warmup_epochs = max(0, int(warmup_epochs))
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
     dev = torch.device(device)
     model.to(dev)
 
     from src.models.autoencoder import EarlyStopping
-    early_stopping = EarlyStopping(patience=patience, min_delta=min_delta, mode="min")
+    early_stopping = EarlyStopping(patience=patience, min_delta=min_delta)
 
     ae_params = list(model.encoder.parameters()) + list(model.decoder.parameters())
-    optimizer_ae = torch.optim.Adam(ae_params, lr=learning_rate, weight_decay=weight_decay, betas=tuple(generator_betas))
-    optimizer_disc = torch.optim.Adam(model.discriminator.parameters(), lr=learning_rate * discriminator_lr_factor, betas=tuple(discriminator_betas))
+    optimizer_ae = torch.optim.Adam(
+        ae_params, lr=learning_rate, weight_decay=weight_decay, betas=tuple(generator_betas)
+    )
+    optimizer_disc = torch.optim.Adam(model.discriminator.parameters(), lr=learning_rate * discriminator_lr_factor, betas=(0.5, 0.999))
 
     history: dict[str, list[float]] = {
         "train_loss": [],
@@ -442,6 +580,7 @@ def fit_aae(
         ckpt_path.parent.mkdir(parents=True, exist_ok=True)
 
     for epoch in range(1, epochs + 1):
+        in_warmup = epoch <= warmup_epochs
         tr_total, tr_recon, tr_adv = train_epoch_aae(
             model=model,
             dataloader=train_loader,
@@ -449,7 +588,7 @@ def fit_aae(
             optimizer_disc=optimizer_disc,
             device=dev,
             reconstruction_weight=reconstruction_weight,
-            adversarial_weight=adversarial_weight,
+            adversarial_weight=0.0 if in_warmup else adversarial_weight,
             discriminator_updates_per_gen=discriminator_updates_per_gen,
             metric=metric,
             grad_clip=grad_clip,
@@ -469,13 +608,19 @@ def fit_aae(
             import sys
             sys.stdout.flush()
 
-        if early_stopping(val_loss, model, epoch):
+        if in_warmup:
+            if epoch == warmup_epochs:
+                logger.info("Warm-up finished at epoch %d: adversarial term on", epoch)
+            continue
+
+        if early_stopping(val_loss, model, epoch=epoch):
             logger.info("Early stopping triggered at epoch %d", epoch)
             break
 
     # Restore best weights
     if early_stopping.best_state is not None:
         model.load_state_dict(early_stopping.best_state)
+    history["best_epoch"] = early_stopping.best_epoch  # type: ignore[assignment]
 
     if ckpt_path:
         best_val_loss = -early_stopping.best_score if early_stopping.best_score is not None else float("inf")
@@ -490,5 +635,19 @@ def fit_aae(
         )
         logger.info("Saved AAE checkpoint to %s", ckpt_path)
 
-    history["best_epoch"] = early_stopping.best_epoch
     return history
+
+
+def resolve_aae_config(config: dict[str, Any]) -> dict[str, Any]:
+    """Apply AAE-specific overrides to a shared config.
+
+    ``aae.data.window_size`` (written by the AAE validation when the AAE grid
+    searches W) overrides ``data.window_size`` for the AAE only, so the AE keeps
+    its own validated window. Returns a new dict; the input is not mutated.
+    """
+    aae_w = (config.get("aae") or {}).get("data", {}).get("window_size")
+    if aae_w is None:
+        return config
+    resolved = copy.deepcopy(config)
+    resolved.setdefault("data", {})["window_size"] = int(aae_w)
+    return resolved

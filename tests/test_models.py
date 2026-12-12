@@ -129,7 +129,7 @@ class TestSequenceAutoencoder:
 
     def test_from_config(self, default_config):
         model = SequenceAutoencoder.from_config(default_config)
-        assert model.input_dim in (82, 86)
+        assert model.input_dim in (82, 85, 86)
         assert model.window_size in (32, 128, 256)
         assert model.latent_dim in (8, 16, 32)
 
@@ -292,3 +292,49 @@ class TestAdversarialTraining:
             assert "adv_loss" in history
             assert len(history["adv_loss"]) == 2
             assert ckpt_path.exists()
+
+class TestOutputAdversarialAutoencoder:
+    """AAE with the discriminator in data space (real window vs reconstruction)."""
+
+    def test_discriminator_on_windows(self):
+        model = AdversarialAutoencoder(
+            input_dim=85, window_size=32, latent_dim=16, adversarial_mode="output",
+        )
+        x = torch.randn(4, 85, 32)
+        assert model.discriminate(x).shape == (4, 1)
+        assert model(x).shape == x.shape
+
+    def test_invalid_mode_raises(self):
+        with pytest.raises(ValueError):
+            AdversarialAutoencoder(input_dim=85, window_size=32, adversarial_mode="pixel")
+
+    def test_window_not_divisible_raises(self):
+        with pytest.raises(ValueError):
+            AdversarialAutoencoder(input_dim=85, window_size=12, adversarial_mode="output")
+
+    def test_from_config_output_mode(self, default_config):
+        import copy
+        cfg = copy.deepcopy(default_config)
+        cfg.setdefault("aae", {}).setdefault("discriminator", {})["mode"] = "output"
+        cfg["data"]["window_size"] = 32
+        model = AdversarialAutoencoder.from_config(cfg)
+        assert model.adversarial_mode == "output"
+
+    def test_fit_output_aae_smoke(self):
+        torch.manual_seed(0)
+        model = AdversarialAutoencoder(
+            input_dim=85, window_size=32, latent_dim=8, adversarial_mode="output",
+        )
+        x_dummy = torch.rand(32, 32, 85) * 2 - 1
+        loader = DataLoader(TensorDataset(x_dummy, torch.zeros(32, 1)), batch_size=8)
+        d_before = [p.detach().clone() for p in model.discriminator.parameters()]
+        history = fit_aae(
+            model=model, train_loader=loader, val_loader=loader, epochs=2,
+            learning_rate=1e-3, adversarial_weight=0.01, patience=5,
+            device="cpu", metric="mse",
+        )
+        assert len(history["val_loss"]) == 2
+        assert 1 <= history["best_epoch"] <= 2
+        # the discriminator must actually be trained
+        d_after = list(model.discriminator.parameters())
+        assert any(not torch.equal(a, b) for a, b in zip(d_before, d_after))

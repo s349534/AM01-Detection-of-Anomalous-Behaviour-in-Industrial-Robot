@@ -41,6 +41,7 @@ from src.utils.config import get_param
 from src.utils.device import check_cuda_available
 from src.evaluation.metrics import calculate_auc
 from src.utils.seed import set_seed
+from src.validation.search_space import format_channels
 
 logger = logging.getLogger(__name__)
 
@@ -118,15 +119,14 @@ def train_and_evaluate_ae(
     latent_dim = int(get_param(config, "model.latent_dim", 16))
     enc_channels = tuple(get_param(config, "model.encoder.conv_channels", [64, 32, 16]))
     batch_size = int(get_param(config, "training.batch_size", 256))
-    # CLI max_val_epochs has priority over config validation_epochs
+    # Use validation_epochs from config; CLI max_val_epochs overrides if provided
+    val_epochs_cfg = get_param(config, "training.validation_epochs", None)
     if max_val_epochs is not None:
         epochs = int(max_val_epochs)
+    elif val_epochs_cfg is not None:
+        epochs = int(val_epochs_cfg)
     else:
-        val_epochs_cfg = get_param(config, "training.validation_epochs", None)
-        if val_epochs_cfg is not None:
-            epochs = int(val_epochs_cfg)
-        else:
-            raise ValueError("training.validation_epochs not set in config and --max-val-epochs not provided")
+        raise ValueError("training.validation_epochs not set in config and --max-val-epochs not provided")
     lr = float(get_param(config, "training.learning_rate", 1e-3))
     weight_decay = float(get_param(config, "training.weight_decay", 0.0))
     patience = patience if patience is not None else int(
@@ -203,6 +203,7 @@ def train_and_evaluate_ae(
         "run_id": run_id,
         "W": window_size,
         "latent_dim": latent_dim,
+        "encoder_channels": format_channels(enc_channels),
         "val_roc_auc": round(val_auc["roc_auc"], 6),
         "val_pr_auc": round(val_auc["pr_auc"], 6),
         "best_epoch": best_epoch,

@@ -11,7 +11,7 @@ After Fase 3.1 validation selects HP_AE_best and writes
 
 Usage:
     python -m src.models.train_ae --config config/params_validated.yaml
-    python -m src.models.train_ae --config config/params_validated.yaml --seeds 42 123 7
+    python -m src.models.train_ae --config config/params_validated.yaml --seeds 42 123 7 5 17
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ from src.utils.visualization import plot_confusion_matrix
 logger = logging.getLogger(__name__)
 
 # Nested validation: 3 runs with different seeds (§3.2)
-DEFAULT_SEEDS = [42, 123, 7]
+DEFAULT_SEEDS = [42, 123, 7, 5, 17]
 
 # Schema of reports/tables/ae_final_metrics.csv — TEST metrics only (the
 # validation metrics live in reports/tables/validation_results_ae.csv).
@@ -156,6 +156,8 @@ def train_single_seed(
 
     # --- Read loss config ---
     loss_name = get_param(config, "training.loss", "mae")
+    # Anomaly score metric (same for AE and AAE: read from config, never hard-coded)
+    metric = str(get_param(config, "training.reconstruction_metric", "mae"))
 
     # --- Train ---
     start_time = time.time()
@@ -179,8 +181,8 @@ def train_single_seed(
     # --- Evaluate on validation (for model/seed selection) and TEST set ---
     # The decision threshold is calibrated on validation (val_normal + val_anomaly)
     # and then applied unchanged to the test set.
-    val_normal_errors = compute_errors_on_loader(model, val_normal_loader, dev, metric="mae")
-    val_anomaly_errors = compute_errors_on_loader(model, val_anomaly_loader, dev, metric="mae")
+    val_normal_errors = compute_errors_on_loader(model, val_normal_loader, dev, metric=metric)
+    val_anomaly_errors = compute_errors_on_loader(model, val_anomaly_loader, dev, metric=metric)
     val_errors = np.concatenate([val_normal_errors, val_anomaly_errors])
     val_labels = np.concatenate([
         np.zeros(len(val_normal_errors), dtype=np.int32),
@@ -191,10 +193,10 @@ def train_single_seed(
     val_roc_auc = float(val_auc["roc_auc"])
 
     threshold, _val_metrics = calibrate_threshold(
-        model, val_normal_loader, val_anomaly_loader, dev, metric="mae", method="f1_optimal"
+        model, val_normal_loader, val_anomaly_loader, dev, metric=metric, method="f1_optimal"
     )
-    test_normal_errors = compute_errors_on_loader(model, test_normal_loader, dev, metric="mae")
-    test_anomaly_errors = compute_errors_on_loader(model, test_anomaly_loader, dev, metric="mae")
+    test_normal_errors = compute_errors_on_loader(model, test_normal_loader, dev, metric=metric)
+    test_anomaly_errors = compute_errors_on_loader(model, test_anomaly_loader, dev, metric=metric)
     test_errors = np.concatenate([test_normal_errors, test_anomaly_errors])
     test_labels = np.concatenate([
         np.zeros(len(test_normal_errors), dtype=np.int32),
@@ -439,7 +441,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--seeds", type=int, nargs="+", default=None,
-        help="Seeds for nested validation (default: 42 123 7)",
+        help="Seeds for the final training (default: 42 123 7 5 17)",
     )
     parser.add_argument(
         "--device", type=str, default=None,

@@ -44,20 +44,20 @@ def loaded(config):
 class TestLoadKukaData:
     def test_normal_shape(self, loaded):
         normal, _, _ = loaded
-        assert normal.shape == (233792, 86), f"Expected (233792, 86), got {normal.shape}"
+        assert normal.shape == (233792, 85), f"Expected (233792, 85), got {normal.shape}"
 
     def test_slow_shape(self, loaded):
         _, slow, _ = loaded
-        assert slow.shape == (41538, 86), f"Expected (41538, 86), got {slow.shape}"
+        assert slow.shape == (41538, 85), f"Expected (41538, 85), got {slow.shape}"
 
     def test_selected_cols_shape(self, loaded):
         _, _, cols = loaded
-        assert cols.shape == (86,), f"Expected (86,), got {cols.shape}"
+        assert cols.shape == (85,), f"Expected (85,), got {cols.shape}"
 
     def test_columns_aligned(self, loaded):
         normal, slow, cols = loaded
-        assert normal.shape[1] == slow.shape[1] == 86
-        assert len(cols) == 86
+        assert normal.shape[1] == slow.shape[1] == 85
+        assert len(cols) == 85
 
     def test_anomaly_dropped(self, loaded):
         _, _, cols = loaded
@@ -322,7 +322,7 @@ class TestIntegration:
         ds = KukaDataset(normal, plan["train"], config["data"]["window_size"], label=0)
         assert len(ds) > 0
         window, label = ds[0]
-        assert window.shape == (config["data"]["window_size"], 86)
+        assert window.shape == (config["data"]["window_size"], 85)
         assert label.item() == 0.0
 
 
@@ -357,7 +357,7 @@ class TestPreprocessingOutput:
         # Check first batch: window is (B, W, n_features), label is (B, 1)
         window, label = next(iter(loaders["train"]))
         batch_size = window.shape[0]
-        assert window.shape[1:] == (config["data"]["window_size"], 86)
+        assert window.shape[1:] == (config["data"]["window_size"], 85)
         assert label.shape == (batch_size, 1)
         # Labels must be the partition label (0 = normal)
         assert torch.allclose(label, torch.zeros_like(label))
@@ -366,13 +366,13 @@ class TestPreprocessingOutput:
         """stats.json holds per-partition descriptive statistics."""
         with open("data/processed/stats.json") as f:
             stats = json.load(f)
-        assert stats["n_features"] == 86
-        assert len(stats["feature_names"]) == 86
+        assert stats["n_features"] == 85
+        assert len(stats["feature_names"]) == 85
         for rec in ("normal", "slow"):
             for stat in ("min", "max", "mean", "std"):
-                assert len(stats["recordings"][rec]["raw"][stat]) == 86
+                assert len(stats["recordings"][rec]["raw"][stat]) == 85
         # Every partition must have statistics
         for name in ("train", "val_normal", "test_normal", "val_anomaly", "test_anomaly"):
             part = stats["partitions"][name]
             assert part["n_windows"] > 0
-            assert len(part["scaled"]["mean"]) == 86
+            assert len(part["scaled"]["mean"]) == 85

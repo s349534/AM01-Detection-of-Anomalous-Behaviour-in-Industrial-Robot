@@ -4,9 +4,18 @@
 #
 # Esegue in un unico job le quattro fasi in sequenza:
 #   1. validazione AE (run_search_ae + analyze_results)
-#   2. training AE (train_ae, 3 seed)
+#   2. training AE (train_ae, seed in $SEEDS, default 42 123 7 5 17)
 #   3. validazione AAE (run_search_aae + analyze_results --aae)
-#   4. training AAE (train_aae, 3 seed)
+#   4. training AAE (train_aae, stessi seed dell'AE)
+#
+# Uso:  ./hpc_connect.sh batch hpc/slurm_full_pipeline.sh
+#       SEEDS="42 123 7 5 17" ./hpc_connect.sh batch hpc/slurm_full_pipeline.sh
+#       AE_GRID=base AAE_GRID=base ./hpc_connect.sh batch hpc/slurm_full_pipeline.sh  # previous grids
+#
+# Griglie di default:
+#   AE_GRID=capacity  -> W {32,64} x latent {8,16,32} x canali encoder {small,medium,large} = 18 config
+#   AAE_GRID=tuned    -> adv_w {0.0003,0.001,0.003} x lr_D {0.1,0.5} x warm-up {0,20} = 12 config
+#   L'AAE eredita W, latent e canali scelti dall'AE (architettura condivisa).
 #
 # Le direttive SBATCH, le variabili di ambiente, la sincronizzazione su scratch e il
 # fetch finale sono modellati su hpc/slurm_aae_search.sh e hpc/slurm_ae_search.sh.
@@ -21,8 +30,8 @@
 #SBATCH --ntasks-per-node=1          # 1 task = 1 processo Python (NO MPI)
 #SBATCH --cpus-per-task=6            # 6 core per quel task (1 main + 4 worker + 1 margine)
 #SBATCH --gres=gpu:1
-#SBATCH --time=24:00:00              # 24h: 4 fasi, AE search (27 run) + AE train (3 seed × 300 ep)
-#                                     #   + AAE search (18 run) + AAE train (3 seed × 300 ep)
+#SBATCH --time=06:00:00              # 6h: AE search (18 config x 3 seed = 54 run) + AE train (5 seed)
+#                                     #   + AAE search (12 config x 3 seed = 36 run) + AAE train (5 seed); atteso ~3-4h
 #SBATCH --mem=64GB
 #SBATCH --output=logs/%x_%j.log
 #SBATCH --error=logs/%x_%j.log
@@ -44,6 +53,12 @@ echo "Allocated GPU (SLURM GRES): CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-u
 
 echo "=== SLURM job started: $(date) ==="
 echo "Job ID: ${SLURM_JOB_ID:-unknown}"
+# Same seeds for AE and AAE -> paired comparison
+SEEDS="${SEEDS:-42 123 7 5 17}"
+echo "SEEDS: ${SEEDS}"
+AE_GRID="${AE_GRID:-capacity}"
+AAE_GRID="${AAE_GRID:-tuned}"
+echo "AE_GRID: ${AE_GRID} | AAE_GRID: ${AAE_GRID}"
 
 # ── Working directory on scratch ────────────────────────────────────────────
 SCRATCH_DIR="${SCRATCH:-${HOME}/scratch}"
@@ -121,23 +136,27 @@ print(f"ColumnNames: {cols.shape}")
 '
 uv run python -m src.data.preprocessing --config config/params_validated.yaml
 
+# Remove checkpoints of previous runs on scratch (e.g. other seeds), so the
+# rsync --delete at the end brings home only the checkpoints of THIS run.
+rm -f reports/checkpoints/*.pth
+
 # ── Phase 1: AE validation search ───────────────────────────────────────────
 echo "=== Phase 1/4: AE validation search ==="
-uv run python -m src.validation.run_search_ae --no-resume --max-val-epochs 300 --seed 42
+uv run python -m src.validation.run_search_ae --no-resume --max-val-epochs 300 --seed 42 --grid "${AE_GRID}"
 uv run python -m src.validation.analyze_results
 
 # ── Phase 2: AE final training ──────────────────────────────────────────────
 echo "=== Phase 2/4: AE final training ==="
-uv run python -m src.models.train_ae --config config/params_validated.yaml --seeds 42 123 7
+uv run python -m src.models.train_ae --config config/params_validated.yaml --seeds ${SEEDS}
 
 # ── Phase 3: AAE validation search ──────────────────────────────────────────
 echo "=== Phase 3/4: AAE validation search ==="
-uv run python -m src.validation.run_search_aae --no-resume --max-val-epochs 300 --seed 42
+uv run python -m src.validation.run_search_aae --no-resume --max-val-epochs 300 --seed 42 --grid "${AAE_GRID}"
 uv run python -m src.validation.analyze_results --aae
 
 # ── Phase 4: AAE final training ─────────────────────────────────────────────
 echo "=== Phase 4/4: AAE final training ==="
-uv run python -m src.models.train_aae --config config/params_validated.yaml --seeds 42 123 7
+uv run python -m src.models.train_aae --config config/params_validated.yaml --seeds ${SEEDS}
 
 # ── Fetch results back to $HOME ─────────────────────────────────────────────
 RESULTS_DIR="${SCRATCH_DIR}/${SCRATCH_PROJECT}"
@@ -149,9 +168,9 @@ ls -la "${RESULTS_DIR}/reports/figures/" 2>/dev/null || echo "No figures dir on 
 mkdir -p "${HOME_PROJECT}/reports/tables" "${HOME_PROJECT}/reports/figures" "${HOME_PROJECT}/config" "${HOME_PROJECT}/reports/checkpoints" "${HOME_PROJECT}/logs"
 
 # CSV + YAML + plots --delete: remove stale files not present in this run's output.
-rsync -a --delete --info=progress2 \
+rsync -a --delete --info=progress2 --exclude='chronological/' --exclude='control_w64/' --exclude='aae_latent/' \
     "${RESULTS_DIR}/reports/tables/" "${HOME_PROJECT}/reports/tables/"
-rsync -a --delete --info=progress2 \
+rsync -a --delete --info=progress2 --exclude='chronological/' --exclude='control_w64/' --exclude='aae_latent/' \
     "${RESULTS_DIR}/reports/figures/" "${HOME_PROJECT}/reports/figures/"
 
 # params_validated.yaml (produced by analyze_results)

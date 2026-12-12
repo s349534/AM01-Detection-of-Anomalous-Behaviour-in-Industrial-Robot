@@ -30,7 +30,7 @@ from sklearn.model_selection import ParameterGrid, ParameterSampler
 from src.utils.config import load_config
 from src.utils.device import check_cuda_available
 from src.validation.run_experiment_ae import train_and_evaluate_ae
-from src.validation.search_space import get_search_space_ae, merge_search_sample
+from src.validation.search_space import format_channels, get_search_space_ae, merge_search_sample
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +44,7 @@ CSV_COLUMNS = [
     "config_id",   # groups the 3 seed-runs for the same configuration
     "W",
     "latent_dim",
+    "encoder_channels",
     "val_roc_auc",
     "val_pr_auc",
     "best_epoch",
@@ -118,6 +119,7 @@ def run_search(
     max_val_epochs: int | None = None,
     resume: bool = False,
     val_seeds: list[int] | None = None,
+    grid: str = "base",
 ) -> Path:
     """Run the random search over AE hyperparameters.
 
@@ -196,7 +198,8 @@ def run_search(
         logger.info("Resuming: %d run(s) already in CSV", len(existing_run_ids))
 
     # --- Build search space and sample ---
-    search_space = get_search_space_ae()
+    search_space = get_search_space_ae(grid)
+    logger.info("AE grid: %s -> %s", grid, search_space)
 
     if n_iter is None:
         # Exhaustive mode: run all combinations deterministically
@@ -250,9 +253,9 @@ def run_search(
                 write_result_row_csv(output_csv, result, write_header=write_header)
                 write_header = False  # header written after first row
                 logger.info(
-                    "  -> seed=%d | W=%d latent=%d roc_auc=%.4f pr_auc=%.4f time=%.1fs",
+                    "  -> seed=%d | W=%d latent=%d channels=%s roc_auc=%.4f pr_auc=%.4f time=%.1fs",
                     val_seed,
-                    result["W"], result["latent_dim"],
+                    result["W"], result["latent_dim"], result["encoder_channels"],
                     result["val_roc_auc"], result["val_pr_auc"],
                     result["train_time_sec"],
                 )
@@ -266,6 +269,10 @@ def run_search(
                     "config_id": config_id,
                     "W": sample.get("data.window_size", ""),
                     "latent_dim": sample.get("model.latent_dim", ""),
+                    "encoder_channels": format_channels(sample.get(
+                        "model.encoder.conv_channels",
+                        base_config.get("model", {}).get("encoder", {}).get("conv_channels", [64, 32, 16]),
+                    )),
                     "val_roc_auc": -1.0,  # sentinel for failure
                     "val_pr_auc": -1.0,
                     "best_epoch": 0,
@@ -315,6 +322,11 @@ def parse_args() -> argparse.Namespace:
         help="Fixed seeds for validation runs per configuration (default: 7 42 123, §4.8.6)",
     )
     parser.add_argument(
+        "--grid", choices=["base", "capacity"], default="base",
+        help="AE grid: 'base' = W {32,64,128} x latent {8,16,32} (default); "
+             "'capacity' = W {32,64} x latent {8,16,32} x encoder channels {small, medium, large}",
+    )
+    parser.add_argument(
         "--quiet", action="store_true",
         help="Reduce output verbosity (suppress sync/dep logs)",
     )
@@ -331,6 +343,7 @@ def main() -> None:
         max_val_epochs=args.max_val_epochs,
         resume=args.resume,
         val_seeds=args.val_seeds,
+        grid=args.grid,
     )
 
     elapsed = time.time() - start

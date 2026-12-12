@@ -9,8 +9,43 @@ from __future__ import annotations
 from typing import Any
 
 
-def get_search_space_ae() -> dict[str, Any]:
+# Encoder channel presets for the shared-capacity grid. The decoder mirrors the
+# encoder and the AAE inherits the channels chosen by the AE validation, so
+# AE and AAE always share the same architecture.
+ENCODER_CHANNEL_PRESETS: dict[str, list[int]] = {
+    "small": [32, 16, 8],
+    "medium": [64, 32, 16],   # previous fixed architecture
+    "large": [128, 64, 32],
+}
+
+
+def format_channels(channels: Any) -> str:
+    """Compact, CSV-friendly encoding of an encoder channel list: ``64-32-16``."""
+    if isinstance(channels, str):
+        return channels
+    return "-".join(str(int(c)) for c in channels)
+
+
+def parse_channels(value: Any) -> tuple[int, ...]:
+    """Inverse of :func:`format_channels` (also accepts ``[64, 32, 16]``)."""
+    if isinstance(value, (list, tuple)):
+        return tuple(int(c) for c in value)
+    text = str(value).strip().strip("[]()")
+    sep = "-" if "-" in text else ","
+    return tuple(int(c) for c in text.split(sep) if c.strip())
+
+
+def get_search_space_ae(grid: str = "base") -> dict[str, Any]:
     """AE hyperparameter search space (§4.8.2).
+
+    Grids
+    -----
+    - ``"base"``: W {32, 64, 128} x latent {8, 16, 32} = 9 configs, encoder
+      channels fixed to (64, 32, 16).
+    - ``"capacity"``: shared-capacity grid. W {32, 64} x latent {8, 16, 32} x
+      encoder channels {small, medium, large} = 18 configs. W=128 is dropped
+      (always the worst in validation). The AAE inherits the chosen
+      architecture, so the network/bottleneck size is tuned for both models.
 
     Returns
     -------
@@ -25,8 +60,8 @@ def get_search_space_ae() -> dict[str, Any]:
 
     Notes
     -----
-    - Encoder architecture is now FIXED to 3 layers with channels (64, 32, 16).
-      The ``encoder_channels`` hyperparameter has been removed from the search space.
+    - Encoder is always 3 layers. With the ``base`` grid the channels are fixed
+      to (64, 32, 16); the ``capacity`` grid searches them.
     - Decoder is auto-derived from encoder channels (reversed), not configured separately.
     - Window size must be a multiple of 4 (due to 2 pooling stages = factor 4 reduction).
       All values in the search space (32, 64, 128) satisfy this constraint.
@@ -34,11 +69,21 @@ def get_search_space_ae() -> dict[str, Any]:
     - W range: powers of 2 from 32 to 128, default 128. Covers short windows (local patterns)
       to long windows (slow trends). Default 128 aligned with params.yaml.
     """
-    return {
-        "data.window_size": [32, 64, 128],  # all multiples of 4
-        "model.latent_dim": [8, 16, 32],
-        # encoder_channels REMOVED - fixed architecture (64, 32, 16)
-    }
+    if grid == "base":
+        return {
+            "data.window_size": [32, 64, 128],  # all multiples of 4
+            "model.latent_dim": [8, 16, 32],
+            # encoder channels fixed to the config value (64, 32, 16)
+        }
+    if grid == "capacity":
+        return {
+            "data.window_size": [32, 64],
+            "model.latent_dim": [8, 16, 32],
+            "model.encoder.conv_channels": [
+                list(c) for c in ENCODER_CHANNEL_PRESETS.values()
+            ],
+        }
+    raise ValueError(f"Unknown AE grid '{grid}' (expected 'base' or 'capacity')")
 
 
 def merge_search_sample(
@@ -78,30 +123,44 @@ def merge_search_sample(
     return config
 
 
-def get_search_space_aae() -> dict[str, Any]:
+def get_search_space_aae(grid: str = "base") -> dict[str, Any]:
     """Search space for adversarial autoencoder validation (§4.8.3 + §4.1).
 
-    AE-derived HPs (``W``, ``latent_dim``, ``encoder_channels``) are **fixed**
-    to ``HP_AE_best`` and not re-validated.  Only AAE-specific HPs are searched:
+    AE-derived HPs (``W``, ``latent_dim``, encoder architecture) are **fixed**
+    to ``HP_AE_best`` and not re-validated: the AAE differs from the AE only by
+    the adversarial term (discriminator mode set in ``aae.discriminator.mode``).
 
-    1. ``aae.training.reconstruction_weight`` — fisso a 1.0 (vedi params_validated.yaml),
-       non è un parametro di ricerca
-    2. ``aae.training.adversarial_weight``    — BCE loss multiplier
+    Only the adversarial weight is searched. ``reconstruction_weight`` is fixed
+    to 1.0: with Adam, rescaling the whole loss is (almost) invariant, so only
+    the ratio ``adversarial_weight / reconstruction_weight`` matters and
+    searching both would be redundant.
 
-    Discriminator hidden layers are FIXED to [16, 8] (validated best from prior runs)
-    and not included in the search space.
-
-    Grid = 1 × 6 = 6 combos; all run exhaustively per validation run.
-
-    Notes
+    Grids
     -----
-    - Reconstruction weight is FIXED to 1.0 in params_validated.yaml (not searched).
-      Only the ratio adversarial_weight / reconstruction_weight matters with Adam,
-      so searching both generated redundant combinations.
-    - Adversarial weight range explores below current best (0.01) to test if
-      performance continues improving, and includes higher values (0.1, 0.2) to
-      confirm the cliff observed at >=0.05. Log-scale spacing for lower values.
+    - ``"base"``:     1 x 4 = 4 configs (x 3 validation seeds = 12 runs).
+    - ``"extended"``: also searches the discriminator speed
+      (``aae.training.discriminator_lr_factor`` in {0.1, 0.5}, i.e.
+      lr_D = factor * lr_G): 4 x 2 = 8 configs (24 runs). Still fewer configs
+      than the AE grid (9), so the AAE does not get more tuning than the AE.
+    - ``"tuned"``: AAE-only hyperparameters around the values that worked.
+      adv_w {0.0003, 0.001, 0.003} (0.01 and above always degraded) x
+      discriminator lr factor {0.1, 0.5} x reconstruction-only warm-up
+      {0, 20} epochs = 12 configs (36 runs), fewer than the 18 of the AE
+      ``capacity`` grid. The score stays the pure reconstruction error.
     """
-    return {
-        "aae.training.adversarial_weight": [0.001, 0.005, 0.01, 0.02, 0.1, 0.2],
+    if grid == "tuned":
+        return {
+            "training.reconstruction_weight": [1.0],
+            "training.adversarial_weight": [0.0003, 0.001, 0.003],
+            "aae.training.discriminator_lr_factor": [0.1, 0.5],
+            "aae.training.warmup_epochs": [0, 20],
+        }
+    space: dict[str, Any] = {
+        "training.reconstruction_weight": [1.0],
+        "training.adversarial_weight": [0.001, 0.003, 0.01, 0.03],
     }
+    if grid == "extended":
+        space["aae.training.discriminator_lr_factor"] = [0.1, 0.5]
+    elif grid != "base":
+        raise ValueError(f"Unknown AAE grid '{grid}' (expected 'base', 'extended' or 'tuned')")
+    return space

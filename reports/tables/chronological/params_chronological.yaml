@@ -1,0 +1,97 @@
+project:
+  name: AM01-AnomalyDetection
+  version: 0.1.0
+  description: Detection of Anomalous Behaviour in Industrial Robot using Adversarial
+    Autoencoders
+  author: Student Group
+  course: Machine Learning in Applications
+  university: Politecnico di Torino
+environment:
+  python_version: '>=3.10'
+  framework: pytorch
+  device: cuda
+paths:
+  data_raw: data/raw/
+  data_processed: data/processed/
+  models: src/models/
+  reports: reports/
+  notebooks: notebooks/
+logging:
+  level: INFO
+  format: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+data:
+  normal_data_path: data/raw/KukaNormal.npy
+  slow_data_path: data/raw/KukaSlow.npy
+  column_names_path: data/raw/KukaColumnNames.npy
+  window_size: 32
+  normalization: minmax
+  clip_out_of_range: true
+  augmentation: false
+  partitioning:
+    mode: chronological
+    chunk_size: 1024
+    gap: window
+    quotas:
+      normal:
+        train: 0.7
+        val_normal: 0.15
+        test_normal: 0.15
+      slow:
+        val_anomaly: 0.5
+        test_anomaly: 0.5
+    stride_multipliers:
+      train: 0.25
+      val_normal: 0.5
+      test_normal: 0.5
+      val_anomaly: 0.5
+      test_anomaly: 0.5
+model:
+  input_dim: 85
+  latent_dim: 8
+  encoder:
+    conv_channels:
+    - 64
+    - 32
+    - 16
+    conv_kernels:
+    - 5
+    - 3
+    - 3
+    pool_size: 2
+    activation: relu
+training:
+  batch_size: 256
+  epochs: 300
+  validation_epochs: 300
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  beta1: 0.5
+  beta2: 0.999
+  num_workers: 4
+  loss: mse
+  reconstruction_metric: mse
+  early_stopping:
+    patience: 25
+    min_delta: 1.0e-05
+  train_split: 0.7
+  val_split: 0.15
+  slow_val_split: 0.5
+  grad_clip: 1.0
+aae:
+  training:
+    reconstruction_weight: 1.0
+    adversarial_weight: 0.003
+    discriminator_updates_per_gen: 1
+    discriminator_lr_factor: 0.1
+  discriminator:
+    mode: output
+    conv_channels:
+    - 32
+    - 64
+    - 128
+    hidden_layers:
+    - 16
+    - 8
+    activation: leaky_relu
+  data:
+    window_size: 64

@@ -26,6 +26,7 @@ import numpy as np
 import yaml
 
 from src.utils.config import load_config
+from src.validation.search_space import format_channels, parse_channels
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ class AggregatedConfig:
     mean_train_time_sec: float
     n_seeds: int
     seeds: list[int]
+    encoder_channels: str = "64-32-16"
 
 
 @dataclass
@@ -65,6 +67,9 @@ class AggregatedConfigAAE:
     mean_train_time_sec: float
     n_seeds: int
     seeds: list[int]
+    discriminator_lr_factor: float | None = None
+    window_size: int | None = None
+    warmup_epochs: int | None = None
 
 
 def get_default_results_path(config: dict, is_aae: bool = False) -> Path:
@@ -124,16 +129,33 @@ def load_results_csv(csv_path: Path, is_aae: bool = False) -> list[dict[str, Any
             if is_aae:
                 row_data["reconstruction_weight"] = float(row_data["reconstruction_weight"])
                 row_data["adversarial_weight"] = float(row_data["adversarial_weight"])
+                # discriminator_lr_factor exists only in newer CSVs (extended grid)
+                lr_raw = row_data.get("discriminator_lr_factor")
+                row_data["discriminator_lr_factor"] = float(lr_raw) if lr_raw not in (None, "") else None
+                # W exists only in newer CSVs (AAE window grid)
+                w_raw = row_data.get("W")
+                row_data["W"] = int(float(w_raw)) if w_raw not in (None, "") else None
+                # warmup_epochs exists only in newer CSVs (tuned grid)
+                wu_raw = row_data.get("warmup_epochs")
+                row_data["warmup_epochs"] = int(float(wu_raw)) if wu_raw not in (None, "") else None
                 row_data["discriminator_hidden_layers"] = str(row_data["discriminator_hidden_layers"])
                 pr_auc = float(row_data["best_val_pr_auc"])
                 if not math.isfinite(pr_auc) or pr_auc < 0:
                     n_failed += 1
                     continue
                 row_data["best_val_pr_auc"] = pr_auc
-                row_data["best_val_f1"] = float(row_data.get("best_val_f1", 0.0))
+                row_data["best_val_f1"] = float(row_data.get("best_val_f1") or 0.0)
+                # val_roc_auc is present in newer CSVs; older ones lack it -> 0.0
+                roc_raw = row_data.get("val_roc_auc")
+                row_data["val_roc_auc"] = float(roc_raw) if roc_raw not in (None, "") else 0.0
             else:
                 row_data["W"] = int(row_data["W"])
                 row_data["latent_dim"] = int(row_data["latent_dim"])
+                # encoder_channels exists only in newer CSVs (capacity grid)
+                ch_raw = row_data.get("encoder_channels")
+                row_data["encoder_channels"] = (
+                    format_channels(parse_channels(ch_raw)) if ch_raw not in (None, "") else "64-32-16"
+                )
 
                 # Handle different column names between AE runs
                 pr_key = "val_pr_auc" if "val_pr_auc" in row_data else "best_val_pr_auc"
@@ -174,14 +196,14 @@ def load_results_csv(csv_path: Path, is_aae: bool = False) -> list[dict[str, Any
 
 
 def aggregate_by_config(rows: list[dict[str, Any]]) -> list[AggregatedConfig]:
-    """Group rows by (W, latent_dim) and compute mean +/- std."""
-    groups: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    """Group rows by (W, latent_dim, encoder_channels) and compute mean +/- std."""
+    groups: dict[tuple[int, int, str], list[dict[str, Any]]] = {}
     for r in rows:
-        key = (r["W"], r["latent_dim"])
+        key = (r["W"], r["latent_dim"], r.get("encoder_channels", "64-32-16"))
         groups.setdefault(key, []).append(r)
 
     aggregated: list[AggregatedConfig] = []
-    for config_id, ((w, latent), group) in enumerate(groups.items(), start=1):
+    for config_id, ((w, latent, channels), group) in enumerate(groups.items(), start=1):
         pr_aucs = [g["best_val_pr_auc"] for g in group]
         roc_aucs = [g.get("val_roc_auc", 0.0) for g in group]
         epochs = [g["best_epoch"] for g in group]
@@ -204,6 +226,7 @@ def aggregate_by_config(rows: list[dict[str, Any]]) -> list[AggregatedConfig]:
                 mean_train_time_sec=float(np.mean(times)),
                 n_seeds=n,
                 seeds=seeds,
+                encoder_channels=channels,
             )
         )
     return aggregated
@@ -232,6 +255,9 @@ def aggregate_by_config_aae(rows: list[dict[str, Any]]) -> list[AggregatedConfig
             key = (
                 r["reconstruction_weight"],
                 r["adversarial_weight"],
+                r.get("discriminator_lr_factor"),
+                r.get("W"),
+                r.get("warmup_epochs"),
                 str(r["discriminator_hidden_layers"]),
             )
         groups.setdefault(key, []).append(r)
@@ -268,6 +294,9 @@ def aggregate_by_config_aae(rows: list[dict[str, Any]]) -> list[AggregatedConfig
                 mean_train_time_sec=float(np.mean(times)),
                 n_seeds=n,
                 seeds=seeds,
+                discriminator_lr_factor=first.get("discriminator_lr_factor"),
+                window_size=first.get("W"),
+                warmup_epochs=first.get("warmup_epochs"),
             )
         )
     return aggregated
@@ -312,6 +341,9 @@ def generate_sensitivity_plots_ae(
         ("W", "ae_W", "Sensitivity to Window Size (W)", "Window Size W (timesteps)"),
         ("latent_dim", "ae_latent_dim", "Sensitivity to Latent Dimension", "Latent Dimension"),
     ]
+    if len({a.encoder_channels for a in aggregated}) > 1:
+        specs.append(("encoder_channels", "ae_encoder_channels",
+                      "Sensitivity to Encoder Channels", "Encoder channels"))
 
     for hparam_col, suffix, title, xlabel in specs:
         groups: dict[Any, list[float]] = {}
@@ -319,7 +351,10 @@ def generate_sensitivity_plots_ae(
             val = getattr(agg, hparam_col)
             groups.setdefault(val, []).append(agg.mean_val_pr_auc)
 
-        sorted_keys = sorted(groups.keys())
+        if hparam_col == "encoder_channels":
+            sorted_keys = sorted(groups.keys(), key=lambda k: parse_channels(k))
+        else:
+            sorted_keys = sorted(groups.keys())
         means = np.array([float(np.mean(groups[k])) for k in sorted_keys], dtype=float)
         stds = np.array(
             [float(np.std(groups[k], ddof=1)) if len(groups[k]) > 1 else 0.0
@@ -377,6 +412,14 @@ def generate_sensitivity_plots_aae(
         ("discriminator_hidden_layers", "aae_discriminator_hidden_layers",
          "Sensitivity to Discriminator Hidden Layers", "Hidden Layers"),
     ]
+    if any(r.get("discriminator_lr_factor") is not None for r in rows):
+        specs.append(("discriminator_lr_factor", "aae_discriminator_lr_factor",
+                      "Sensitivity to Discriminator LR Factor", "lr_D / lr_G"))
+    if len({r.get("W") for r in rows if r.get("W") is not None}) > 1:
+        specs.append(("W", "aae_W", "AAE Sensitivity to Window Size", "Window Size (W)"))
+    if len({r.get("warmup_epochs") for r in rows if r.get("warmup_epochs") is not None}) > 1:
+        specs.append(("warmup_epochs", "aae_warmup_epochs",
+                      "Sensitivity to Reconstruction-only Warm-up", "Warm-up epochs"))
 
     for hparam_col, suffix, title, xlabel in specs:
         groups: dict[Any, list[float]] = {}
@@ -426,10 +469,15 @@ def write_validated_params_ae(
     validated = copy.deepcopy(base_config)
     validated["data"]["window_size"] = best.W
     validated["model"]["latent_dim"] = best.latent_dim
+    # Shared architecture: the AAE inherits the encoder channels chosen here
+    validated["model"].setdefault("encoder", {})["conv_channels"] = list(parse_channels(best.encoder_channels))
 
     # Preserve aae section if it exists in base_config
     if "aae" in base_config:
         validated["aae"] = copy.deepcopy(base_config["aae"])
+        # The AAE window override belongs to a previous AAE validation: drop it,
+        # the AAE search re-validates it (or inherits the new AE window).
+        validated["aae"].pop("data", None)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:
@@ -462,6 +510,15 @@ def write_validated_params_aae(
         validated["aae"]["training"]["reconstruction_weight"] = float(best.reconstruction_weight)
         validated["aae"]["training"]["adversarial_weight"] = float(best.adversarial_weight)
         validated["aae"]["discriminator"]["hidden_layers"] = list(best.discriminator_hidden_layers)
+        if best.discriminator_lr_factor is not None:
+            validated["aae"]["training"]["discriminator_lr_factor"] = float(best.discriminator_lr_factor)
+        if best.warmup_epochs is not None:
+            validated["aae"]["training"]["warmup_epochs"] = int(best.warmup_epochs)
+        # AAE-specific window (AE keeps data.window_size)
+        if best.window_size is not None and int(best.window_size) != int(validated["data"]["window_size"]):
+            validated["aae"]["data"] = {"window_size": int(best.window_size)}
+        else:
+            validated["aae"].pop("data", None)
     else:
         validated["aae"]["training"]["reconstruction_weight"] = float(best["reconstruction_weight"])
         validated["aae"]["training"]["adversarial_weight"] = float(best["adversarial_weight"])
@@ -516,16 +573,17 @@ def run_analysis(
         for agg in aggregated_aae:
             flag = " <-- BEST" if agg == best_aae else ""
             logger.info(
-                "  Config %2d | recon_w=%.2f adv_w=%.3f disc=%-12s | pr_auc=%.4f +/- %.4f | epoch=%.1f%s",
-                agg.config_id, agg.reconstruction_weight, agg.adversarial_weight,
-                str(agg.discriminator_hidden_layers), agg.mean_val_pr_auc, agg.std_val_pr_auc,
+                "  Config %2d | adv_w=%.4f lr_D_factor=%s warmup=%s W=%s | pr_auc=%.4f +/- %.4f | roc_auc=%.4f +/- %.4f | epoch=%.1f%s",
+                agg.config_id, agg.adversarial_weight, agg.discriminator_lr_factor, agg.warmup_epochs, agg.window_size,
+                agg.mean_val_pr_auc, agg.std_val_pr_auc,
+                agg.mean_val_roc_auc, agg.std_val_roc_auc,
                 agg.mean_best_epoch, flag,
             )
         logger.info("=" * 70)
         logger.info(
-            "HP_AAE_best: recon_w=%.2f, adv_w=%.3f, disc=%s | pr_auc=%.4f +/- %.4f",
-            best_aae.reconstruction_weight, best_aae.adversarial_weight,
-            best_aae.discriminator_hidden_layers, best_aae.mean_val_pr_auc,
+            "HP_AAE_best: adv_w=%.4f, lr_D_factor=%s, warmup=%s, W=%s | pr_auc=%.4f +/- %.4f",
+            best_aae.adversarial_weight, best_aae.discriminator_lr_factor, best_aae.warmup_epochs, best_aae.window_size,
+            best_aae.mean_val_pr_auc,
             best_aae.std_val_pr_auc,
         )
 
@@ -552,14 +610,14 @@ def run_analysis(
         for agg in aggregated:
             flag = " <-- BEST" if agg == best else ""
             logger.info(
-                "  Config %2d | W=%-2d latent=%-2d | pr_auc=%.4f +/- %.4f | epoch=%.1f%s",
-                agg.config_id, agg.W, agg.latent_dim,
-                agg.mean_val_pr_auc, agg.std_val_pr_auc, agg.mean_best_epoch, flag,
+                "  Config %2d | W=%-3d latent=%-2d channels=%-10s | pr_auc=%.4f +/- %.4f | roc_auc=%.4f | epoch=%.1f%s",
+                agg.config_id, agg.W, agg.latent_dim, agg.encoder_channels,
+                agg.mean_val_pr_auc, agg.std_val_pr_auc, agg.mean_val_roc_auc, agg.mean_best_epoch, flag,
             )
         logger.info("=" * 70)
         logger.info(
-            "HP_AE_best: W=%d, latent_dim=%d | pr_auc=%.4f +/- %.4f",
-            best.W, best.latent_dim, best.mean_val_pr_auc, best.std_val_pr_auc,
+            "HP_AE_best: W=%d, latent_dim=%d, encoder_channels=%s | pr_auc=%.4f +/- %.4f",
+            best.W, best.latent_dim, best.encoder_channels, best.mean_val_pr_auc, best.std_val_pr_auc,
         )
 
         if generate_plots:

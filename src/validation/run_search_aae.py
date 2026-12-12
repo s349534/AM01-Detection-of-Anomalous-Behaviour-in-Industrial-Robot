@@ -25,7 +25,7 @@ from sklearn.model_selection import ParameterGrid, ParameterSampler
 
 from src.utils.config import load_config
 from src.validation.run_experiment_aae import train_and_evaluate_aae
-from src.validation.search_space import get_search_space_aae, merge_search_sample
+from src.validation.search_space import format_channels, get_search_space_aae, merge_search_sample
 
 logger = logging.getLogger(__name__)
 
@@ -37,9 +37,15 @@ VALIDATION_SEEDS = [7, 42, 123]
 CSV_COLUMNS = [
     "run_id",
     "config_id",
+    "adversarial_mode",
     "reconstruction_weight",
     "adversarial_weight",
+    "discriminator_lr_factor",
+    "warmup_epochs",
+    "W",
+    "encoder_channels",
     "discriminator_hidden_layers",
+    "val_roc_auc",
     "best_val_pr_auc",
     "best_val_f1",
     "best_epoch",
@@ -78,6 +84,7 @@ def run_search(
     resume: bool = False,
     val_seeds: list[int] | None = None,
     dry_run: bool = False,
+    grid: str = "base",
 ) -> Path:
     """Run the search over AAE hyperparameters across multiple seeds per config.
 
@@ -134,12 +141,19 @@ def run_search(
     base_config = load_config(config_path, params_path)
     inherited_w = base_config.get("data", {}).get("window_size", "unset")
     inherited_latent = base_config.get("model", {}).get("latent_dim", "unset")
-    logger.info("AAE base configuration: W=%s, latent_dim=%s", inherited_w, inherited_latent)
+    inherited_channels = format_channels(
+        base_config.get("model", {}).get("encoder", {}).get("conv_channels", [64, 32, 16])
+    )
+    logger.info(
+        "AAE base configuration: W=%s, latent_dim=%s, encoder_channels=%s",
+        inherited_w, inherited_latent, inherited_channels,
+    )
 
     output_csv = get_output_path(base_config)
 
     # --- Build search space and sample ---
-    search_space = get_search_space_aae()
+    search_space = get_search_space_aae(grid)
+    logger.info("AAE grid: %s -> %s", grid, search_space)
     if n_iter is None:
         # Exhaustive mode: run all combinations deterministically (like AE)
         grid = ParameterGrid(search_space)
@@ -164,10 +178,12 @@ def run_search(
     for config_idx, sample in enumerate(samples):
         config_id = config_idx + 1
         logger.info(
-            "[Config %d/%d] recon_w=%s, adv_w=%s",
+            "[Config %d/%d] recon_w=%s, adv_w=%s, lr_D_factor=%s, warmup=%s",
             config_id, total_configs,
             sample.get("training.reconstruction_weight", ""),
             sample.get("training.adversarial_weight", ""),
+            sample.get("aae.training.discriminator_lr_factor", "config"),
+            sample.get("aae.training.warmup_epochs", "config"),
         )
 
     if dry_run:
@@ -229,13 +245,13 @@ def run_search(
                 write_result_row_csv(output_csv, result, write_header=write_header)
                 write_header = False  # header written after first row
                 logger.info(
-                    "  [Config %d, Seed %d] -> recon_w=%.2f adv_w=%.3f pr_auc=%.4f f1=%.4f time=%.1fs",
+                    "  [Config %d, Seed %d] -> recon_w=%.2f adv_w=%.4f pr_auc=%.4f roc_auc=%.4f time=%.1fs",
                     config_id,
                     val_seed,
                     result["reconstruction_weight"],
                     result["adversarial_weight"],
                     result["best_val_pr_auc"],
-                    result["best_val_f1"],
+                    result["val_roc_auc"],
                     result["train_time_sec"],
                 )
 
@@ -246,7 +262,22 @@ def run_search(
                     "config_id": config_id,
                     "reconstruction_weight": sample.get("training.reconstruction_weight", ""),
                     "adversarial_weight": sample.get("training.adversarial_weight", ""),
+                    "discriminator_lr_factor": sample.get(
+                        "aae.training.discriminator_lr_factor",
+                        base_config.get("aae", {}).get("training", {}).get("discriminator_lr_factor", ""),
+                    ),
+                    "W": sample.get(
+                        "aae.data.window_size",
+                        (base_config.get("aae") or {}).get("data", {}).get(
+                            "window_size", base_config.get("data", {}).get("window_size", "")),
+                    ),
+                    "warmup_epochs": sample.get(
+                        "aae.training.warmup_epochs",
+                        base_config.get("aae", {}).get("training", {}).get("warmup_epochs", 0),
+                    ),
+                    "encoder_channels": inherited_channels,
                     "discriminator_hidden_layers": "[16, 8]",  # fixed value
+                    "val_roc_auc": -1.0,
                     "best_val_pr_auc": -1.0,     # sentinel for failure
                     "best_val_f1": -1.0,
                     "best_epoch": 0,
@@ -304,6 +335,12 @@ def parse_args() -> argparse.Namespace:
         help="Explicitly do not resume (start fresh). Default behavior.",
     )
     parser.add_argument(
+        "--grid", choices=["base", "extended", "tuned"], default="base",
+        help="AAE grid: 'base' = 4 adversarial weights (default); "
+             "'tuned' = 3 adversarial weights x 2 discriminator lr factors x warm-up {0, 20}; "
+             "'extended' = 4 adversarial weights x 2 discriminator lr factors",
+    )
+    parser.add_argument(
         "--dry-run", action="store_true",
         help="List all configurations that would be run without training.",
     )
@@ -326,6 +363,7 @@ def main() -> None:
         resume=resume,
         val_seeds=args.val_seeds,
         dry_run=args.dry_run,
+        grid=args.grid,
     )
 
     elapsed = time.time() - start
