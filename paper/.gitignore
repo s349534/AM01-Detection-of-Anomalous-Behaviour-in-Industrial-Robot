@@ -10,3 +10,6 @@
 *.fdb_latexmk
 *.pdf
 .DS_Store
+*.toc
+*.lof
+*.lot

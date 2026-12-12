@@ -1,0 +1,165 @@
+%% Template for ENG 401 reports
+%% by Robin Turner
+%% Adapted from the IEEE peer review template
+
+%
+% note that the "draftcls" or "draftclsnofoot", not "draft", option
+% should be used if it is desired that the figures are to be displayed in
+% draft mode.
+
+\documentclass[peerreview]{IEEEtran}
+\usepackage{cite} % Tidies up citation numbers.
+\usepackage{url} % Provides better formatting of URLs.
+\usepackage[utf8]{inputenc} % Allows Turkish characters.
+\usepackage{booktabs} % Allows the use of \toprule, \midrule and \bottomrule in tables for horizontal lines
+\usepackage{graphicx}
+\usepackage{xcolor}
+
+
+\hyphenation{op-tical net-works semi-conduc-tor} % Corrects some bad hyphenation 
+
+
+
+\begin{document}
+%\begin{titlepage}
+% paper title
+% can use linebreaks \\ within to get better formatting as desired
+\title{Machine Learning in Applications \\ XXX Project Report}
+
+
+% author names and affiliations
+
+\author{STUDENT 1, STUDENT 2, STUDENT 3 ...\\
+Politecnico di Torino\\
+}
+\date{27/04/2022}
+
+% make the title area
+\maketitle
+\tableofcontents
+\listoffigures
+\listoftables
+%\end{titlepage}
+
+\IEEEpeerreviewmaketitle
+\begin{abstract}
+The abstract does not only mention the paper, but is the original paper shrunken to approximately 200 words. It states the purpose, reports the information obtained, gives conclusions, and recommendations. In short, it summarizes the main points of the study adequately and accurately. It provides information from every major section in the body of the report in a dense and compact way. Past tense and active voice is appropriate when describing what was done. If there is any, it includes key statistical detail.  
+\end{abstract}
+
+\section{Introduction}
+\label{sec:introduction}
+There are many ways to introduce an academic essay or short paper. Most academic writers, however, appear to do one or more of the following in their introductions:
+\begin{itemize}
+    \item establish the context, background and/or importance of the topic
+    \item present an issue, problem, or controversy in the field of study
+    \item define the topic and/or key terms used in the paper
+    \item state the purpose of the essay or short paper
+    \item provide an overview of the coverage and/or structure of the writing
+\end{itemize}
+Summarizing, the introduction may simply inform the reader: what the topic is, why it is important, and how the writing is organised.
+\\
+Example of citation \cite{bishop2013model, bishop2006pattern}.
+
+\section{Background}
+One of the distinguishing features of academic writing is that it is informed by what is already known, what work has been done before, and/or what ideas and models have already been developed. Thus, in academic texts, writers frequently make reference to other studies and to the work of other authors. It is important that writers guide their readers through this literature.
+\\
+Example of reference to the previous Section Introduction \ref{sec:introduction}
+
+
+% An example of a floating figure using the graphicx package.
+% Note that \label must occur AFTER (or within) \caption.
+% For figures, \caption should occur after the \includegraphics.
+% Note that IEEEtran v1.7 and later has special internal code that
+% is designed to preserve the operation of \label within \caption
+% even when the captionsoff option is in effect. However, because
+% of issues like this, it may be the safest practice to put all your
+% \label just after \caption rather than within \caption{}.
+%
+% Reminder: the "draftcls" or "draftclsnofoot", not "draft", class
+% option should be used if it is desired that the figures are to be
+% displayed while in draft mode.
+%
+\begin{figure}[!h]
+\centering
+\includegraphics[width=0.8\columnwidth]{figure/trilece.jpg} 
+\caption{Simulation Results}
+\label{fig:fig_sim}
+\end{figure}
+
+% Note that IEEE typically puts floats only at the top, even when this
+% results in a large percentage of a column being occupied by floats.
+
+\section{Materials and methods}
+\label{sec:methods}
+In this section, writers give an account of how they carried out their research. The section should be clear and detailed enough for another experienced person to repeat the research and reproduce the results. Where the methods chosen are new, unfamiliar or perhaps even controversial, or where the intended audience is from many disciplines, this section will tend to be much more extensive. 
+
+\section{Results and discussion}
+\label{sec:results}
+The standard approach to this section of a research article is to present and describe the results in a systematic and detailed way. In quantitative studies, the results section is likely to consist of tables and figures, and writers comment on the significant data shown in these. This often takes the form of the location or summary statement, which identifies the table or figure and indicates its content, and a highlighting statement or statements, which point out and describe the relevant or significant data. All figures and tables should be numbered and given a title. More elaborate commentary on the results is normally restricted to the Discussion section. In research articles, however, authors may comment extensively on their results as they are presented, and it is not uncommon for the Results section to be combined with the Discussion section under the heading: Results and Discussion. This is the specific case for MLinAPP report, where results and discussion are together. 
+Be logical and selective when analyzing/interpreting your research data. For example, if a proposed solution is proven to be far too expensive to realistically implement in your context, is there any value in discussing whether it is ``culturally viable'' or ``technically sustainable''? Perhaps in this case you can focus more attention on solutions that your research suggests are more valid.  Do not just throw huge quantities of raw data at your reader and leave them to interpret it. Present enough to transparently support any conclusions you draw and make sure that you offer justifications for your analysis.
+
+Remember that research is an imperfect and ongoing process that should be open to question and verification. Therefore, unless convinced by the absolute strength of your evidence, you should be tentative in your language choice when interpreting/analyzing research results. Selectively use {\em hedging} (language which indicates a lack of certainty) to modify the tone of your analysis and any conclusions that result from this.
+
+Here are some examples that show differing degrees of certainty:
+\begin{itemize}  
+\item it appears that \ldots
+\item it can be tentatively concluded that \ldots
+\item it is almost certain that \ldots
+\item perhaps the evidence indicates \ldots
+\item this seems to point to the fact that \ldots
+\item this could be interpreted as evidence of \ldots
+\item without doubt its application would prove beneficial for \ldots
+\end{itemize}
+
+Finally, don’t introduce any new content (e.g., research methods or solutions) within this section---this will prove confusing for the reader. The reader should clearly understand that you are, based on specific criteria, interpreting the results of your research in order to test the viability of various solutions to remedy a particular problem. The sole function of this part of the report is to openly discuss your research findings in order to set up your conclusions/recommendations.
+A reference to Table \ref{tab:template}.
+A reference to Figure \ref{fig:fig_sim}
+
+% Example of a table from http://www.latextemplates.com/template/professional-table
+\begin{table} % Add the following just after the closing bracket on this line to specify a position for the table on the page: [h], [t], [b] or [p] - these mean: here, top, bottom and on a separate page, respectively
+\centering % Centers the table on the page, comment out to left-justify
+\begin{tabular}{l c c c c c} % The final bracket specifies the number of columns in the table along with left and right borders which are specified using vertical bars (|); each column can be left, right or center-justified using l, r or c. To specify a precise width, use p{width}, e.g. p{5cm}
+\toprule % Top horizontal line
+& \multicolumn{5}{c}{Growth Media} \\ % Amalgamating several columns into one cell is done using the \multicolumn command as seen on this line
+\cmidrule(l){2-6} % Horizontal line spanning less than the full width of the table - you can add (r) or (l) just before the opening curly bracket to shorten the rule on the left or right side
+Strain & 1 & 2 & 3 & 4 & 5\\ % Column names row
+\midrule % In-table horizontal line
+GDS1002 & 0.962 & 0.821 & 0.356 & 0.682 & 0.801\\ % Content row 1
+NWN652 & 0.981 & 0.891 & 0.527 & 0.574 & 0.984\\ % Content row 2
+PPD234 & 0.915 & 0.936 & 0.491 & 0.276 & 0.965\\ % Content row 3
+JSB126 & 0.828 & 0.827 & 0.528 & 0.518 & 0.926\\ % Content row 4
+JSB724 & 0.916 & 0.933 & 0.482 & 0.644 & 0.937\\ % Content row 5
+\midrule % In-table horizontal line
+\midrule % In-table horizontal line
+Average Rate & 0.920 & 0.882 & 0.477 & 0.539 & 0.923\\ % Summary/total row
+\bottomrule % Bottom horizontal line
+\end{tabular}
+\smallskip 
+\caption{Some impressive numbers} % Table caption, can be commented out if no caption is required
+\label{tab:template} % A label for referencing this table elsewhere, references are used in text as \ref{label}
+\end{table}
+
+\section{Conclusions and future works}
+\label{sec:conclusions}
+Conclusions are shorter sections of academic texts which usually serve two functions. The first is to summarise and bring together the main areas covered in the writing, which might be called ‘looking back’; and the second is to give a final comment or judgement on this. The final comment may also include making suggestions for improvement and speculating on future directions.
+\bibliographystyle{IEEEtran}
+% argument is your BibTeX string definitions and bibliography database(s)
+
+
+\bibliography{IEEEabrv, bib/bibliography}
+
+
+
+
+
+
+
+
+
+
+
+
+
+\end{document}
+
+
