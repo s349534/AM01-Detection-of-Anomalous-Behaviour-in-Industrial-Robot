@@ -16,7 +16,7 @@ training scripts do, and writes plain-text tables to ``paper/data/``:
 It also prints the test ROC/PR AUC, which must match
 ``reports/tables/{ae,aae}_final_metrics.csv`` for the same seed.
 
-Run from the project root:  python paper/scripts/export_figure_data.py --seed 42
+Run from the project root:  python paper/scripts/export_figure_data.py --seed 7
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def export_segments(config: dict, metric: str, dev: torch.device, out_dir: Path,
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--bins", type=int, default=40)
     parser.add_argument("--split-sample", type=int, default=22528,
                         help="first sample of the late part of the slow recording")
@@ -185,11 +185,11 @@ def main() -> None:
                    header="recall precision", comments="", fmt="%.5f")
     starts = np.asarray(loaders["test_anomaly"].dataset.start_indices)
     np.savetxt(out_dir / f"slow_scores_seed{args.seed}.dat",
-               np.column_stack([starts, np.log10(scores["ae"][1]), np.log10(scores["aae"][1])]),
-               header="start ae aae", comments="", fmt="%.5f")
+               np.column_stack([starts, scores["ae"][1], scores["aae"][1]]),
+               header="start ae aae", comments="", fmt="%.6g")
     for name in ("ae", "aae"):
-        print(f"{name.upper()} max normal log10 score: {np.log10(scores[name][0]).max():.4f}, "
-              f"99th pct: {np.log10(np.percentile(scores[name][0], 99)):.4f}")
+        print(f"{name.upper()} max normal score: {scores[name][0].max():.6f}, "
+              f"99th pct: {np.percentile(scores[name][0], 99):.6f}")
 
     # Histogram of log10(score) with bins shared by the two models.
     all_logs = np.log10(np.concatenate([np.r_[n, a] for n, a in scores.values()]))
