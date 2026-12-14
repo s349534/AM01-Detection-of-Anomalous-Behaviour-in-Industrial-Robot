@@ -69,3 +69,6 @@ logs/
 # Temporary Multi-Agent Scratchpad
 .audit/
 
+
+# Submission archive (built by study/make_submission.py)
+AM01_submission*.zip

@@ -219,7 +219,9 @@ Se invece preferisci il controllo manuale:
 | `setup_env.sh` | Installa `uv`, crea il venv con `uv sync --frozen` (Python 3.13), registra kernel Jupyter `am01-hpc` (run in automatico da `deploy`) |
 | `slurm_job_template.sh` | Template generico SLURM: rsync → scratch, `uv sync`, torch/CUDA check, preprocessing trigger, lancia `src/main.py` |
 | `slurm_ae_search.sh` | **Fase 3.1**: validation search (`run_search_ae.py --no-resume`) → `validation_results_ae.csv` + `params_validated.yaml` + 3 plots. **Default: exhaustive (all 50 combos)**; use `N_ITER` for random subset. Preprocessing automatico su compute node. |
-| `slurm_ae_train.sh` | **Fase 3.2**: training finale 3 seed (`train_ae.py`) → `ae_baseline.pth` + `ae_final_metrics.csv`. Preprocessing saltato se `data/processed/` esiste. |
+| `slurm_ae_train.sh` | **Fase 3.2**: training finale (`train_ae.py`, seed in `$SEEDS`) → `ae_baseline_seed*.pth` + `ae_final_metrics.csv`. Preprocessing saltato se `data/processed/` esiste. |
+| `slurm_aae_search.sh`, `slurm_aae_train.sh` | Come sopra per l'AAE (`run_search_aae.py`, `train_aae.py`) → `validation_results_aae.csv`, `aae_final_seed*.pth`, `aae_final_metrics.csv`. |
+| `slurm_full_pipeline.sh` | **Pipeline completa usata per i risultati finali**: preprocessing → search AE (griglia `capacity`) → training AE → search AAE (griglia `tuned`) → training AAE, 5 seed (`42 123 7 5 17`). |
 
 ## 7. Workflow completo — da zero a risultati
 

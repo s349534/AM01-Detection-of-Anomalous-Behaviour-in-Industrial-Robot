@@ -13,7 +13,7 @@ from pathlib import Path
 
 from src.evaluation.evaluate import evaluate_checkpoints
 from src.utils.visualization import plot_confusion_matrix
-from src.utils.config import load_config
+from src.utils.config import get_param, load_config
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--config", type=Path, default=Path("config/params_validated.yaml"), help="Config file (default: params_validated.yaml)")
     parser.add_argument("--threshold", type=float, default=None, help="Fixed threshold (default: calibrate on validation)")
-    parser.add_argument("--metric", type=str, default="mae", choices=["mae", "mse"], help="Reconstruction metric")
+    parser.add_argument("--metric", type=str, default=None, choices=["mae", "mse"],
+                        help="Anomaly score metric (default: training.reconstruction_metric from the config, i.e. mse)")
     parser.add_argument("--device", type=str, default=None, help="Device (cuda/cpu)")
     parser.add_argument("--calibration-method", type=str, default="f1_optimal", choices=["f1_optimal", "percentile_99", "percentile_95"], help="Threshold calibration method")
     parser.add_argument("--quiet", action="store_true", help="Reduce output verbosity")
@@ -58,7 +59,7 @@ def main() -> None:
         config=config,
         device=args.device,
         threshold=args.threshold,
-        metric=args.metric,
+        metric=args.metric or str(get_param(config, "training.reconstruction_metric", "mse")),
         calibration_method=args.calibration_method,
     )
 

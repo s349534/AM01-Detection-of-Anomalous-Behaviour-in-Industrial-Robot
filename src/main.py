@@ -18,7 +18,10 @@ from pathlib import Path
 
 import torch
 
-from src.utils.config import load_config
+from src.utils.config import get_param, load_config
+
+# Same seeds for AE and AAE (paired comparison), as in hpc/slurm_full_pipeline.sh
+SEEDS = [42, 123, 7, 5, 17]
 
 
 def parse_args() -> argparse.Namespace:
@@ -88,7 +91,7 @@ def run_phase_train(config: dict) -> None:
     print("\n=== Fase 3: Train Baseline SequenceAutoencoder ===")
     run_final_training(
         config_path="config/params_validated.yaml",
-        seeds=[42, 123, 7],
+        seeds=SEEDS,
     )
 
 
@@ -99,7 +102,7 @@ def run_phase_train_aae(config: dict) -> None:
     print("\n=== Fase 4: Train Adversarial Autoencoder ===")
     run_final_training_aae(
         config_path="config/params_validated.yaml",
-        seeds=[42, 123, 7],
+        seeds=SEEDS,
     )
 
 
@@ -117,6 +120,7 @@ def run_phase_evaluate(config: dict) -> None:
     result = evaluate_checkpoints(
         checkpoint_paths=[checkpoint_path],
         config=config,
+        metric=str(get_param(config, "training.reconstruction_metric", "mse")),
     )
     tm = result["per_seed"][0]
     print(f"Test ROC-AUC: {tm['roc_auc']:.4f} | PR-AUC: {tm['pr_auc']:.4f} | F1: {tm['f1']:.4f}")

@@ -5,7 +5,6 @@ This module contains:
 - training.py: Training utilities (train_epoch, evaluate_epoch, fit_autoencoder, EarlyStopping)
 - inference.py: Inference utilities (compute_errors_on_loader)
 - adversarial_ae.py: Adversarial autoencoder with discriminator
-- compare_models.py: Model comparison utilities
 """
 from src.models.autoencoder import (
     Conv1dEncoder,

@@ -20,18 +20,24 @@ smoothing
     windows of the same chunk, k in {1, 3, 5, 9} (k=1 = no smoothing).
     Causal = uses only past windows, so it is usable online.
 
-Usage::
+Usage (from the project root)::
 
-    python -m src.evaluation.score_variants --seed-sets "42 123 7" "42 123 7 5 17"
+    uv run python study/ablations/score_variants.py --seed-sets "42 123 7" "42 123 7 5 17"
+
+Ablation kept for study only: it is not part of the submitted pipeline
+(originally ``src/evaluation/score_variants.py``, results in commit e883ff9).
 """
 from __future__ import annotations
 
 import argparse
+import sys
 import csv
 import itertools
 import logging
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # project root
 
 import numpy as np
 import torch
@@ -177,7 +183,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=Path("config/params_validated.yaml"))
     parser.add_argument("--seed-sets", nargs="+", default=["42 123 7", "42 123 7 5 17"],
                         help='Each item is a quoted list of seeds, e.g. "42 123 7"')
-    parser.add_argument("--out-dir", type=Path, default=Path("reports/tables/score_variants"))
+    parser.add_argument("--out-dir", type=Path, default=Path("study/ablations/results/tables/score_variants"))
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
 

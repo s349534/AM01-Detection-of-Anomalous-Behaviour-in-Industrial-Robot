@@ -1,174 +1,104 @@
 # AM01 - Detection of Anomalous Behaviour in Industrial Robot
 
-## Project Information
-- **Project Code**: 2026/AM01
-- **Project Owner**: Alessio Mascolini - alessio.mascolini@polito.it
-- **Title**: Detection of Anomalous Behaviour in Industrial Robot
+Machine Learning in Applications, Politecnico di Torino (project 2026/AM01).
 
-## Project Overview
-This project involves implementing an adversarial autoencoder (AAE) for anomaly detection on a Kuka industrial robot dataset. The dataset consists of time-series data collected from the robot's various sensors, including joint angle positions, velocity, current and power usage values.
+Francesco D'Angelo (s349534), Adamo Nardelli (s346463), Miriana Sette (s349110),
+Michelangelo Ungolo (s349109).
 
-The problem to solve is understanding when, due to an error in configuration or aging, the robot is moving more slowly or less precisely than normal. The AAE model will be trained to learn the normal movement patterns of the robot using the training data. Once the model has learned these patterns, it should be able to identify any deviations from them and flag them as anomalies.
+## Goal
 
-The aim of the project is to evaluate whether an adversarial component improves the performance of a traditional autoencoder to detect anomalies. The choice of appropriate metrics to evaluate your result will be part of the examination.
+Detect when a Kuka industrial robot moves more slowly than normal, and evaluate
+whether an **adversarial autoencoder (AAE)** improves on a plain convolutional
+**autoencoder (AE)** for this task. Both models are trained on normal data only;
+the labelled slow recording is used for validation (model selection and threshold)
+and for the final test (semi-supervised setting). The anomaly score is the mean
+squared reconstruction error of a window.
 
-## Applications
-- Industrial, Anomaly Detection
+## Results
 
-## References
-- Kim S. et al., "Towards a Rigorous Evaluation of Time-series Anomaly Detection", 2022
+Test set, mean ± std over 5 seeds (42, 123, 7, 5, 17), same architecture, window
+size (W = 64) and latent size (32) for both models:
 
-## Challenges
-- Using adversarial training
-- Handling time series data
-- Comparing models
+| Model | ROC-AUC | PR-AUC | F1 |
+| --- | --- | --- | --- |
+| AE  | 0.813 ± 0.047 | 0.809 ± 0.037 | 0.693 ± 0.051 |
+| AAE | 0.876 ± 0.029 | 0.852 ± 0.028 | 0.739 ± 0.035 |
 
-## Project Structure
+Per-seed numbers and all other metrics are in `reports/tables/`; the full analysis
+is in the paper (`paper/`).
+
+## Repository structure
+
 ```
-AM01-Detection-of-Anomalous-Behaviour-in-Industrial-Robot/
-├── data/
-│   ├── raw/
-│   │   └── KukaVelocityDataset/
-│   └── processed/
-├── src/
-│   ├── data/
-│   ├── models/
-│   ├── utils/
-│   └── main.py
-├── notebooks/
-├── tests/
+├── src/                  # code
+│   ├── data/             #   preprocessing, interleaved partitioning, windowed datasets
+│   ├── models/           #   AE, AAE, training loops, final training (train_ae, train_aae)
+│   ├── validation/       #   hyper-parameter search on validation, sensitivity plots
+│   ├── evaluation/       #   metrics, threshold calibration, evaluation CLI
+│   ├── utils/            #   config loader, seeding, device, plotting helpers
+│   └── main.py           #   simple local entry point
 ├── config/
-├── reports/
-├── docs/
-├── hpc/                 # SSH/SLURM automation scripts for PoliTO Legion
-├── scripts/
-├── .venv/               # uv-managed virtual env (gitignored)
-├── .python-version      # Python version pin (3.13)
-├── pyproject.toml       # single source of truth (deps)
-├── uv.lock              # locked dependency versions
-└── requirements.txt     # auto-generated from uv.lock
+│   ├── config.yaml       # paths and project metadata
+│   ├── params.yaml       # search space and default hyper-parameters
+│   └── params_validated.yaml  # final configuration selected on validation
+├── tests/                # pytest unit tests
+├── notebooks/            # data exploration and model diagnosis (seed 42)
+├── hpc/                  # SLURM scripts for the PoliTO Legion cluster (see hpc/README.md)
+├── data/processed/       # scaler, statistics and manifest of the partitioning
+├── reports/              # results
+│   ├── tables/           #   validation grids and final test metrics per seed
+│   ├── figures/          #   sensitivity plots and test confusion matrices
+│   │   └── diagnosis/    #   score distributions, reconstructions, discriminator (from notebooks/04_*)
+│   └── checkpoints/      #   final AE / AAE weights, one per seed
+└── paper/                # LaTeX source and PDF of the report
+    ├── data/             #   data of the pgfplots figures
+    └── scripts/          #   export_figure_data.py, regenerates paper/data/
 ```
 
-## Dataset Description
+## Setup
 
-### Files
-| File | Shape | Description |
-|------|-------|-------------|
-| KukaNormal.npy | (233,792, 86) | Normal robot movement data |
-| KukaSlow.npy | (41,538, 87) | Anomalous/slow movement data |
-| KukaColumnNames.npy | (87,) | Feature column names |
-
-### Features
-- **Power metrics**: apparent_power, current, frequency, phase_angle, power, power_factor, reactive_power, voltage
-- **Sensors**: Accelerometer (AccX/Y/Z), Gyroscope (GyroX/Y/Z), Joint angles (q1-q4), Temperature (temp)
-
-## Installation
-
-This project is managed with [`uv`](https://docs.astral.sh/uv/) — `pyproject.toml`
-and `uv.lock` are the single source of truth for dependencies. `requirements.txt`
-is auto-generated from the locked versions (`uv export`).
+Dependencies are managed with [`uv`](https://docs.astral.sh/uv/) (`pyproject.toml`,
+`uv.lock`; `requirements.txt` is exported from the lock file).
 
 ```bash
-# First-time setup (creates .venv and installs locked deps)
 uv sync
-
-# (optional) register the venv as a Jupyter kernel locally
-uv run python -m ipykernel install --user --name am01 --display-name "AM01"
 ```
 
-## Dataset Setup (CRITICAL for HPC)
+The raw dataset is not included. Put `KukaNormal.npy`, `KukaSlow.npy` and
+`KukaColumnNames.npy` in `data/raw/`.
 
-The raw dataset files (`KukaNormal.npy`, `KukaSlow.npy`, `KukaColumnNames.npy`) must be present in `data/raw/` **both locally and on the HPC**.
+## Reproducing the results
 
-**Local**: Already included in the repository (or download from the course materials).
-
-**HPC**: The `hpc_connect.sh deploy` command includes `data/raw/` in the rsync upload to `~/am01_project/data/raw/`. However, if the HPC home directory doesn't have the raw data (e.g., fresh user account, or deploy failed), you must manually upload them:
+The full pipeline is `hpc/slurm_full_pipeline.sh` (run on the cluster). The same
+steps can be run locally from the project root:
 
 ```bash
-# Option 1: Include in deploy (recommended - automatic)
-./hpc_connect.sh deploy   # includes data/raw/ in rsync
+# 1. Preprocessing and partitioning
+uv run python -m src.data.preprocessing --config config/params_validated.yaml
 
-# Option 2: Manual upload if deploy doesn't transfer raw data
-scp data/raw/KukaNormal.npy data/raw/KukaSlow.npy data/raw/KukaColumnNames.npy polito-hpc:~/am01_project/data/raw/
+# 2. AE: search on validation, then final training on 5 seeds
+uv run python -m src.validation.run_search_ae --no-resume --max-val-epochs 300 --seed 42 --grid capacity
+uv run python -m src.validation.analyze_results
+uv run python -m src.models.train_ae --config config/params_validated.yaml --seeds 42 123 7 5 17
+
+# 3. AAE: search on validation (W and latent size shared with the AE), then final training
+uv run python -m src.validation.run_search_aae --no-resume --max-val-epochs 300 --seed 42 --grid tuned
+uv run python -m src.validation.analyze_results --aae
+uv run python -m src.models.train_aae --config config/params_validated.yaml --seeds 42 123 7 5 17
 ```
 
-> ⚠️ **Without raw data on HPC, the automatic preprocessing step on the compute node will fail** (no input files to process). The SLURM scripts check for `data/processed/train.npy` and trigger `src.data.preprocessing` only if raw data exists. If raw data is missing, preprocessing produces empty/truncated outputs (e.g., 30 validation samples instead of ~46k), causing downstream validation failures.
-
-## Usage
-
-Run everything through `uv run` so the project venv is used:
+To evaluate the provided AE checkpoints without retraining:
 
 ```bash
-# Launch the pipeline entry point
-uv run python src/main.py
-
-# Launch notebooks (uses the am01-hpc kernel when on the cluster)
-uv run jupyter notebook
+uv run python -m src.evaluation --checkpoint reports/checkpoints/ae_baseline_seed42.pth
 ```
 
-## HPC Execution (PoliTO Legion cluster)
+The paper figures are regenerated from the checkpoints with
+`uv run python paper/scripts/export_figure_data.py`, then the paper is compiled
+with `latexmk -pdf` inside `paper/`.
 
-All HPC automation lives in [`hpc/`](hpc/README.md). The workflow is designed to
-run your code in an isolated `uv` virtualenv on the cluster — no manual
-environment juggling.
+## Tests
 
-**Prerequisites**
-- SSH key-based auth must be registered on the HPC. Your key `~/.ssh/id_ed25519`
-  is already configured in `~/.ssh/config` as the `polito-hpc` alias. Upload its
-  **public** part once:
-  ```bash
-  cat ~/.ssh/id_ed25519.pub   # copy, then register via the PoliTO HPC portal
-  ```
-- From **outside** the PoliTO network you need VPN first — contact `5050@polito.it`.
-
-**Quick reference (HPC) — run from the project root, inside `hpc/`**
-
-| Goal | Command | Notes |
-| --- | --- | --- |
-| Check key + connection | `./hpc_connect.sh keycheck` | must print `key-auth OK` |
-| Upload project + build env | `./hpc_connect.sh deploy` | rsync to `~/am01_project`, `uv sync --frozen` (Py3.13, kernel `am01-hpc`) |
-| Run training on GPU (one-shot) | `./hpc_connect.sh batch hpc/slurm_job_template.sh` | deploy + `sbatch` on `gpu_a40` (uncongested vs `gpu_a40_ext`) |
-| Submit only (already deployed) | `./hpc_connect.sh submit hpc/slurm_job_template.sh` | syncs template to `~/jobs/`, then runs `sbatch` |
-| Read the SLURM log | `./hpc_connect.sh exec "cat ~/jobs/logs/am01_train_<JID>.out"` | `<JID>` is the id `sbatch` prints |
-| Interactive GPU shell | `./hpc_connect.sh interactive gpu_a40 04:00:00` | `srun --pty`; `$SCRATCH` available on the compute node |
-
-**One-shot: deploy + submit a SLURM job (fully automated)**
 ```bash
-cd hpc && ./hpc_connect.sh batch hpc/slurm_job_template.sh
+uv run pytest
 ```
-`batch` does `deploy` + `submit` in one move: it rsyncs the project to
-`~/am01_project` (excluding `.venv`, `.git`, data, checkpoints), runs `setup_env.sh`
-remotely (installs `uv`, downloads the Python from `.python-version`, syncs the
-frozen `uv.lock`, registers the Jupyter kernel), then submits the SLURM job.
-
-**Step-by-step**
-```bash
-cd hpc
-./hpc_connect.sh keycheck          # verify your key works on the HPC
-./hpc_connect.sh deploy            # upload project + create the remote uv venv
-./hpc_connect.sh interactive gpu_a40 08:00:00   # get a GPU compute node (gpu_a40, not gpu_a40_ext — less congested)
-# ... train on the compute node, results land under $SCRATCH ...
-./hpc_connect.sh submit hpc/slurm_job_template.sh   # upload template to ~/jobs + sbatch
-#
-# NOTE: the template ships with `torch>=2.7,<2.8` (cu126, CUDA 12.6) which matches the
-# Legion A40 driver (570.x). PyTorch 2.13 / CUDA 13 wheels are NOT compatible with
-# that driver and report `CUDA available: False`. Verified GPU run (job 1911144,
-# partition gpu_a40): "CUDA available: True — GPU: NVIDIA A40", ExitCode 0:0.
-./hpc_connect.sh download ~/results ./local_results/
-```
-
-> `setup_env.sh` runs `uv sync --frozen` (uses the locked `uv.lock` exactly,
-> reproducible). Each component (`src`, `notebooks`, `tests`) runs inside this
-> single dedicated `.venv` via `uv run`, so there is one isolated environment on
-> the cluster just like locally.
-
-## TODO
-- [ ] Data exploration and preprocessing
-- [ ] Baseline autoencoder implementation
-- [ ] Adversarial autoencoder implementation
-- [ ] Model training and evaluation
-- [ ] Results comparison
-- [ ] Final reporting
-
-## License
-Academic project for Machine Learning in Applications course - Politecnico di Torino
