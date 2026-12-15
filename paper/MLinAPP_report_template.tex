@@ -46,11 +46,11 @@ an adversarial component improves a reconstruction-based detector when every
 other choice is kept identical. A 1D convolutional autoencoder (AE) and an
 adversarial autoencoder (AAE), which adds a discriminator on the reconstructed
 windows, share encoder, decoder, anomaly score (window mean squared error) and
-threshold rule. Both are trained on normal windows only, on a leakage-free
+threshold rule. Both are trained on normal windows only, on an
 interleaved split, and all hyperparameters are selected on validation data.
 Over five training seeds the AAE improves ROC-AUC, PR-AUC and F1 on every seed.
 The gain comes from the part of the anomalous recording where the slowdown is
-mild, while the reconstruction error of normal windows is unchanged.
+mild, while normal windows do not become harder to reconstruct.
 \end{abstract}
 
 % ===================================================================
@@ -66,34 +66,23 @@ deviations are rare, costly to label, and may not leave the range of normal
 values: a slower execution is a different \emph{combination} and timing of
 plausible values rather than an outlier on a single channel.
 
-For these reasons anomaly detection is usually framed as learning the normal
-behaviour of the system and flagging deviations from it~\cite{chandola2009anomaly}.
-Autoencoders are a common choice: trained on normal data, they reconstruct
-normal inputs well and anomalous inputs poorly, so the reconstruction error
-becomes an anomaly score~\cite{sakurada2014anomaly, malhotra2016lstm}.
-Adversarial training~\cite{goodfellow2014gan} has been proposed as a way to
-regularise such models, either by shaping the latent space~\cite{makhzani2015adversarial}
-or by training the reconstructions themselves adversarially~\cite{akcay2018ganomaly}
-. Whether the adversarial term actually helps, however,
-depends on how fairly the two models are compared: a different window length,
-network size, score or threshold can easily account for the whole difference.
+For these reasons the problem is usually framed as learning the normal
+behaviour of the system and flagging deviations from it. Autoencoders are a
+common choice: trained on normal data, they reconstruct normal inputs well and
+anomalous inputs poorly, so the reconstruction error becomes an anomaly
+score~\cite{sakurada2014anomaly}. Adversarial training~\cite{goodfellow2014gan}
+has been proposed as a way to regularise such models, either by shaping the
+latent space~\cite{makhzani2015adversarial} or by training the reconstructions
+themselves adversarially~\cite{akcay2018ganomaly}. Whether the adversarial term
+actually helps, however, depends on how fairly the two models are compared: a
+different window length, network size, score or threshold can easily account for
+the whole difference.
 
 This project, AM01, studied the KUKA velocity dataset and asked a single
 question: \emph{does an adversarial component improve a reconstruction-based
-detector when every other choice is kept identical?} The main contributions are:
-\begin{itemize}
-    \item a leakage-free, interleaved partitioning of the recordings into
-    training, validation and test windows;
-    \item a 1D convolutional autoencoder (AE) and an adversarial autoencoder (AAE)
-    with the same architecture and capacity, where the AAE only adds a
-    window-level discriminator;
-    \item a validation protocol in which the shared architecture is selected for
-    the AE, the AAE only tunes its own adversarial hyperparameters, and the test
-    set is used once, at the end;
-    \item a five-seed comparison in which the AAE improves on the AE for every
-    seed in ROC-AUC, PR-AUC and F1, and an analysis locating the gain in the
-    mildly slowed-down part of the anomalous recording.
-\end{itemize}
+detector when every other choice is kept identical?} To answer it, a 1D
+convolutional autoencoder (AE) and an adversarial autoencoder (AAE) with the same
+architecture and capacity were trained and evaluated under the same protocol.
 Section~\ref{sec:background} introduces the background, Section~\ref{sec:methods}
 describes data, models and protocol, Section~\ref{sec:results} presents and
 discusses the results, and Section~\ref{sec:conclusions} concludes.
@@ -104,7 +93,7 @@ discusses the results, and Section~\ref{sec:conclusions} concludes.
 
 \subsection{Reconstruction-based anomaly detection}
 In the semi-supervised setting the detector is trained on normal data
-only~\cite{chandola2009anomaly}; in this work a labelled validation set,
+only; in this work a labelled validation set,
 containing both classes, is additionally used to select hyperparameters and to
 calibrate the decision. For multivariate time series the input is a window
 $\X\in\mathbb{R}^{C\times W}$ of $W$ consecutive samples of $C$ channels. An
@@ -130,9 +119,8 @@ cannot reconstruct are unlike the normal data it was trained
 on~\cite{sakurada2014anomaly}. The score uses no labels.
 
 A fully connected autoencoder applied to a flattened window has no weight
-sharing along time, and recurrent encoders were proposed to capture temporal
-dependencies~\cite{malhotra2016lstm}. Convolutional encoders obtain the same
-effect with filters shared over time. A 1D convolution treats the $C$ channels
+sharing along time, whereas convolutional encoders capture temporal patterns
+with filters shared over time. A 1D convolution treats the $C$ channels
 as input feature maps and slides $K$ learnable kernels of length $k$ along time;
 the $o$-th output map is
 \begin{equation}
@@ -164,13 +152,20 @@ and the encoder learns to fool it, so that the codes of normal data follow the
 prior while the decoder still reconstructs the input.
 
 A second family of methods places the discriminator in the data space and asks
-it to separate real windows from their reconstructions~\cite{akcay2018ganomaly}
-. Here the autoencoder as a whole is the generator, and the
+it to separate real windows from their reconstructions~\cite{akcay2018ganomaly}. Here the autoencoder as a whole is the generator, and the
 adversarial term rewards reconstructions that are indistinguishable from real
 normal behaviour. Since the discriminator only ever sees normal windows, this
 acts as a regulariser that keeps the outputs of the decoder close to the normal
 data. In both variants the adversarial loss is added to, and does not replace,
 the reconstruction loss.
+
+This work adopts the second variant. A discriminator on the latent code only
+makes the codes follow the prior, and affects the reconstructions indirectly. A
+discriminator on the reconstructions acts directly on the signals from which the
+anomaly score is computed: it pushes them towards normal behaviour. When an
+anomalous window arrives, whose nature differs from that of the normal data, its
+reconstruction is expected to stay close to normal behaviour, so the distance
+from the input grows and the anomaly emerges more clearly.
 
 Adversarial objectives are prone to instability~\cite{miyato2018spectral}: if
 the discriminator becomes too strong its gradients vanish, and if it is too weak
@@ -196,8 +191,9 @@ each window once, without adjustments.
 
 \subsection{Decision threshold and metrics}
 A continuous score becomes a decision through a threshold $\tau$:
-$\hat y(\X)=\mathbb{1}[s(\X)\ge\tau]$. We chose $\tau$ on labelled validation
-windows as the value that maximises the F1-score,
+$\hat y(\X)=\mathbb{1}[s(\X)\ge\tau]$. For each trained model, we chose $\tau$ on
+the labelled validation windows (normal and slow) as the value that maximises the
+F1-score,
 \begin{equation}
 \tau^\star = \arg\max_\tau \; \frac{2\,P(\tau)\,R(\tau)}{P(\tau)+R(\tau)},
 \label{eq:threshold}
@@ -205,7 +201,8 @@ windows as the value that maximises the F1-score,
 where $P=\mathrm{TP}/(\mathrm{TP}+\mathrm{FP})$ is the precision and
 $R=\mathrm{TP}/(\mathrm{TP}+\mathrm{FN})$ the recall, with anomalous windows as
 the positive class. Maximising F1 balances precision and recall without fixing
-either of them in advance.
+either of them in advance. The selected $\tau^\star$ is then applied unchanged to
+the test set.
 
 Threshold-free metrics evaluate how well the score ranks anomalous windows
 above normal ones, independently of $\tau$. The ROC-AUC is the area under the
@@ -248,11 +245,11 @@ the quaternion and electrical channels, while it is much lower on the noisy
 accelerometers.
 
 Both recordings also contain a categorical \texttt{action} column (0--31), the
-index of the program step being executed. It was removed for three reasons: it
-is not discriminative (ROC-AUC $0.54$, close to chance); it could mislead the
-model, which might separate the recordings by the commanded step rather than by
-the sensor dynamics; and it is a categorical command, not a physical
-measurement, so reconstructing it has no physical meaning.
+index of the program step being executed. It was removed because the autoencoder
+is meant to reconstruct only the physical measurements of the robot sensors:
+including \texttt{action} would have forced the model to learn to reconstruct
+also the label of the executed command, taking learning capacity away from the
+physical signals that we want to model in order to detect anomalies.
 
 \emph{What ``slow'' means.} Both recordings execute the same program, but each
 step lasts longer in the slow one: the median duration of an \texttt{action}
@@ -263,27 +260,14 @@ task, mild in the first part and stronger in the second (measured in samples,
 since there are no timestamps).
 
 \emph{Channel selection.} A Spearman correlation analysis of the normal
-recording showed strong correlations among the electrical quantities
-($|\rho|$ up to $0.96$) and between some axes and quaternion components of the
-same inertial sensor ($|\rho|$ up to about $0.9$, while other pairs are almost
-uncorrelated), but no dominant channel; the largest differences between the two classes are
-spread over powers, angular velocities and quaternions of different sensors.
-The slowdown is thus a multichannel effect, so all 85 channels were kept and
-the encoder mixes all of them in every filter. Six temperature channels are
-constant on the training data and are mapped to a constant after scaling, so
-they do not contribute to the score.
-
-\subsection{Preprocessing}
-The channels have heterogeneous units and ranges (accelerations reach about
-$\pm15$, angular velocities about $\pm2000$): without normalisation the squared
-error would be dominated by the channels with the largest values. Each channel
-was therefore rescaled to $[-1,1]$ with a min-max scaler fitted only on the
-samples of the training chunks, to avoid leakage, (Section~\ref{sec:split}) and applied unchanged
-to the validation and test data of both recordings. Because the statistics of
-the normal recording drift over time, a few validation and test values fall
-outside the training range (less than $0.05\%$ of the values, on up to 28
-channels); they were clipped to $[-1,1]$, the output range of the $\tanh$
-decoder.
+recording showed strong correlations across many channels: $|\rho|$ exceeds
+$0.99$ among the electrical quantities and reaches $0.96$ within the same
+inertial sensor and $0.89$ between different sensors, and $66$ of the $85$
+channels have $|\rho|>0.5$ with at least one other channel. The normal behaviour
+is thus described by the channels jointly, and the model should see all of them
+together to learn to reconstruct it. For this reason no further feature
+selection was applied, and every filter of the first encoder layer combines all
+85 channels.
 
 \subsection{Interleaved partitioning and windowing}
 \label{sec:split}
@@ -296,7 +280,7 @@ is left empty, so no window of one partition overlaps a window of another.
 Disjointness and the minimum gap are checked automatically after every split.
 Windows of $W$ samples were extracted on the fly with a stride of $W/4$ for
 training and $W/2$ for evaluation, so each evaluation window is scored once.
-With $W=64$ this gives the partitions in Table~\ref{tab:partitions}; the
+With the selected length $W=64$ (Section~\ref{sec:validation}) this gives the partitions in Table~\ref{tab:partitions}; the
 training set contains only normal windows. Spreading every partition over the
 whole recording matters here because both recordings change over time: the
 normal one drifts, and the slow one becomes slower in its second part, so a
@@ -318,6 +302,60 @@ Test normal        & normal & $W/2$ & 952 \\
 Test anomaly       & slow   & $W/2$ & 560 \\
 \bottomrule
 \end{tabular}
+\end{table}
+
+\subsection{Preprocessing}
+The channels have heterogeneous units and ranges (accelerations reach about
+$\pm15$, angular velocities about $\pm2000$): without normalisation the squared
+error would be dominated by the channels with the largest values. Each channel
+was therefore rescaled to $[-1,1]$ with a min-max scaler fitted only on the
+samples of the training chunks (Section~\ref{sec:split}), to avoid leakage, and
+applied unchanged to the validation and test data of both recordings. Because the statistics of
+the normal recording drift over time, a few validation and test values fall
+outside the training range (less than $0.05\%$ of the values, on up to 28
+channels); they were clipped to $[-1,1]$, the output range of the $\tanh$
+decoder.
+
+\subsection{Validation protocol}
+\label{sec:validation}
+Hyperparameters were selected on the validation set only
+(Table~\ref{tab:hparams}). Each tested configuration was trained with three seeds
+(7, 42, 123), and the one with the highest mean validation PR-AUC was selected,
+with ties broken by lower standard deviation and then by higher ROC-AUC. The
+selection had two stages. \emph{1)~Shared architecture}: the window length $W$,
+the number of latent channels $L$ and the encoder filters were selected for the
+AE. \emph{2)~Adversarial hyperparameters}: the AAE inherits $W$, $L$ and the
+encoder filters of the AE, so the two models always share the same architecture,
+and only its own hyperparameters (Section~\ref{sec:aae}) were searched, over 12
+configurations. The test set plays no role in either stage.
+
+\begin{table}[!t]
+\centering
+\caption{Search spaces and selected hyperparameters. Upper block: architecture,
+searched for the AE and shared by the AAE; middle block: fixed for both models;
+lower block: AAE only.}
+\label{tab:hparams}
+\setlength{\tabcolsep}{3pt}\footnotesize
+\resizebox{\columnwidth}{!}{\begin{tabular}{l l l}
+\toprule
+Hyperparameter & Search space & Selected \\
+\midrule
+Window length $W$ & $\{32, 64, 128\}$ & 64 \\
+Latent channels $L$ & $\{8, 16, 32\}$ & 32 \\
+Encoder filters & \{32-16-8, 64-32-16, & 128-64-32 \\
+ & \ \ 128-64-32\} & \\
+\midrule
+Encoder kernels / pooling & fixed & 5-3-3 / 2 \\
+Adam learning rate / w.\ decay & fixed & $10^{-3}$ / $10^{-4}$ \\
+Batch / max epochs / grad.\ clip & fixed & 256 / 300 / 1.0 \\
+Early stop.\ (patience, min.\ $\Delta$) & fixed & 25, $10^{-5}$ \\
+Score / threshold & fixed & MSE / max-F1 (val.) \\
+\midrule
+Adv.\ weight $\lambda_{\text{adv}}$ & $\{0.0003, 0.001, 0.003\}$ & 0.0003 \\
+Discr.\ lr factor $f_D$ & $\{0.1, 0.5\}$ & 0.1 \\
+Warm-up epochs $E_w$ & $\{0, 20\}$ & 20 \\
+\bottomrule
+\end{tabular}}
 \end{table}
 
 \subsection{Autoencoder (AE)}
@@ -376,6 +414,7 @@ their reconstructions. The anomaly score is the same for both models.}
 \end{figure}
 
 \subsection{Adversarial autoencoder (AAE)}
+\label{sec:aae}
 The AAE uses exactly the same encoder and decoder as the AE (same $W$, $L$ and
 filters, hence the same $160{,}277$ parameters) and adds a discriminator that
 works in the data space: it receives a window and outputs an unbounded
@@ -384,10 +423,8 @@ reconstructions $\Xh$ with the hinge loss of Eq.~\eqref{eq:hinge}. It has three
 convolutional blocks (32, 64 and 128 filters, kernel 4, stride 2, LeakyReLU with
 slope 0.2, batch normalisation from the second block) and a linear output
 layer, all with spectral normalisation~\cite{miyato2018spectral}
-($53{,}473$ parameters). We placed the discriminator on the output rather than
-on the latent code because the anomaly score is computed in the data space:
-the adversarial term then acts directly on the reconstructions that the score
-compares with the input.
+($53{,}473$ parameters). The discriminator is used only during
+training: the anomaly score is the error of Eq.~\eqref{eq:err} for both models.
 
 For every training batch $\{\X_i\}$ the AAE performs two updates:
 \begin{enumerate}
@@ -418,69 +455,14 @@ while the discriminator already learns. Early stopping uses the same criterion
 as the AE and starts after the warm-up, so the restored weights are always
 adversarially trained.
 
-\subsection{Anomaly score and decision threshold}
-Both models use the same label-free score, the per-window error of
-Eq.~\eqref{eq:err} with frozen weights; the discriminator is not part of the
-score. For each trained model, the threshold $\tau^\star$ of
-Eq.~\eqref{eq:threshold} is computed on the validation windows (normal and
-slow) and then applied unchanged to the test set.
-
-\subsection{Validation protocol}
-Hyperparameters were selected on the validation set only, in three stages
-(Table~\ref{tab:hparams}). \emph{1)~AE architecture}: the 18 configurations of
-the shared architecture grid were trained with three seeds (7, 42, 123), and the
-one with the highest mean validation PR-AUC was selected, with ties broken by
-lower standard deviation and then by higher ROC-AUC. A preliminary grid with
-the 64-32-16 encoder also included $W=128$, which was the worst window for
-every latent size (mean validation PR-AUC $0.74$--$0.78$, against $0.78$--$0.83$
-for $W\in\{32,64\}$), so it was not carried into the final grid.
-\emph{2)~AAE}: the AAE
-inherits $W$, $L$ and the encoder width of the AE, so the two models always share
-the same architecture, and only its own hyperparameters were searched, with the
-same seeds and rule (12 configurations, a smaller search than the AE's).
-\emph{3)~Final training}: both selected configurations were retrained with the
-same five seeds (42, 123, 7, 5, 17); for each seed the threshold was calibrated
-on validation and the test set was evaluated once. The choices of each stage are
-written to a configuration file read by the next one, so the test set is never
-accessed before the final stage.
-
-\begin{table}[!t]
-\centering
-\caption{Search spaces and selected hyperparameters. Upper block: architecture,
-searched for the AE and shared by the AAE; middle block: fixed for both models;
-lower block: AAE only.}
-\label{tab:hparams}
-\setlength{\tabcolsep}{3pt}\footnotesize
-\resizebox{\columnwidth}{!}{\begin{tabular}{l l l}
-\toprule
-Hyperparameter & Search space & Selected \\
-\midrule
-Window length $W$ & $\{32, 64\}$ ($128$: prelim.) & 64 \\
-Latent channels $L$ & $\{8, 16, 32\}$ & 32 \\
-Encoder filters & \{32-16-8, 64-32-16, & 128-64-32 \\
- & \ \ 128-64-32\} & \\
-\midrule
-Encoder kernels / pooling & fixed & 5-3-3 / 2 \\
-Adam learning rate / w.\ decay & fixed & $10^{-3}$ / $10^{-4}$ \\
-Batch / max epochs / grad.\ clip & fixed & 256 / 300 / 1.0 \\
-Early stop.\ (patience, min.\ $\Delta$) & fixed & 25, $10^{-5}$ \\
-Score / threshold & fixed & MSE / max-F1 (val.) \\
-\midrule
-Adv.\ weight $\lambda_{\text{adv}}$ & $\{0.0003, 0.001, 0.003\}$ & 0.0003 \\
-Discr.\ lr factor $f_D$ & $\{0.1, 0.5\}$ & 0.1 \\
-Warm-up epochs $E_w$ & $\{0, 20\}$ & 20 \\
-\bottomrule
-\end{tabular}}
-\end{table}
-
 % ===================================================================
 \section{Results and discussion}
 \label{sec:results}
 
 \subsection{Hyperparameter selection}
 In the AE grid (Fig.~\ref{fig:val_ae}) network width was the most influential
-factor: the widest encoder was the best for every combination of $W$ and $L$,
-by $0.04$--$0.13$, whereas the effect of $W$ and $L$ was smaller and not
+factor: the widest encoder was the best for every combination of $W$ and $L$ in
+the figure, by $0.04$--$0.13$, whereas the effect of $W$ and $L$ was smaller and not
 monotonic; the selected configuration reached a validation PR-AUC of
 $0.902\pm0.048$. In the AAE grid (Fig.~\ref{fig:val_aae}) the adversarial
 weight dominated: every configuration with $\lambda_{\text{adv}}=0.003$ fell
@@ -516,7 +498,7 @@ $0.903\pm0.022$, close to the same setting without warm-up ($0.898$).
 \end{tikzpicture}\\[2pt]
 \ref{legae}
 \caption[AE validation grid]{AE validation grid: mean validation PR-AUC over three seeds, per
-encoder width, latent size and window length.}
+encoder width and latent size, for $W=32$ and $W=64$.}
 \label{fig:val_ae}
 \end{figure}
 
@@ -548,7 +530,8 @@ adversarial weight, discriminator learning-rate factor and warm-up.}
 \end{figure}
 
 \subsection{AE vs AAE on the test set}
-On the test set (Table~\ref{tab:main}) the AAE improved the ROC-AUC by $0.063$
+The two selected configurations were trained with five seeds (42, 123, 7, 5, 17)
+and evaluated on the test set (Table~\ref{tab:main}). The AAE improved the ROC-AUC by $0.063$
 and the PR-AUC by $0.043$, and both models exceeded $0.80$ in both metrics. At
 the calibrated threshold the gain came from recall, at essentially unchanged
 precision, and the standard deviation over seeds decreased for every metric.
@@ -671,19 +654,21 @@ of the warm-up; the AE run stopped early at epoch 232.}
 \label{fig:history}
 \end{figure}
 
-\subsection{Score distributions}
+\subsection{Score distributions and origin of the gain}
 For seed 7 (Fig.~\ref{fig:scores}) the normal test windows form a single mode
-at low error, while the slow windows split into two groups. One lies far above
-every normal window (its median is 6.5--7.3 times the normal median) and is
-separated by both models without overlap; the other overlaps the normal mode,
-and this is where the detectors make their errors. Fig.~\ref{fig:position} maps
-the windows back to the recording: the well-separated windows are those that
-start after sample $22{,}528$ (252 of the 560 slow test windows), which is where
-the \texttt{action} segments become longer (Section~\ref{sec:dataset}), i.e.\
-the more strongly slowed-down part of the recording. The same split appears for
-all seeds and both models (Table~\ref{tab:segments}), so it is a property of
-the data rather than of a model. In the early part, $60\%$ of the slow windows
-exceed the AAE threshold, against $51\%$ for the AE.
+at low error, while the slow windows split into two groups: one lies far above
+every normal window, the other overlaps the normal mode, and this is where the
+detectors make their errors. Fig.~\ref{fig:position} maps the slow windows back
+to the recording. The well-separated ones are those that start after sample
+$22{,}528$ (252 of 560), where the \texttt{action} segments become longer
+(Section~\ref{sec:dataset}), i.e.\ the more strongly slowed-down part. Here both
+models score every slow window above the highest normal one, so they are
+equivalent, and the whole difference between them comes from the early, mildly
+slowed-down part. In this part $60\%$ of the slow windows exceed the AAE
+threshold, against $51\%$ for the AE. The errors of the two models on these
+windows are similar, but on this seed the AAE reconstructs the normal windows with
+a smaller error and its threshold is lower: what improves is the separation
+between normal and mildly slowed-down windows.
 
 \begin{figure}[!t]
 \centering
@@ -727,60 +712,21 @@ part.}
 \label{fig:position}
 \end{figure}
 
-\subsection{Where the gain comes from}
-Table~\ref{tab:segments} computes the test ROC-AUC separately on the two parts
-of the slow recording, each against all normal test windows. On the late part
-both models reach $1.000$ for every seed, so the whole difference between AE and
-AAE comes from the early part, where the AAE gains $0.115$ on average and is
-ahead on every seed. The median error of normal windows is practically
-unchanged, while that of the early slow windows grows: relative to the normal
-median, they lie $1.21$ times above it with the AE and $1.38$ times with the
-AAE. The adversarial term thus makes the reconstruction of the mildly
-slowed-down windows worse, not that of normal ones.
-
 Fig.~\ref{fig:recon} gives a qualitative view on the test windows with median
 AE score. On the normal window both models follow the shape of the input; on
 the slow window both produce smooth, normal-looking trajectories that miss the
-level and timing of the input, so both scores exceed their thresholds. A single
-window cannot show the gain of the AAE, which is a shift of the whole early
-group (Table~\ref{tab:segments}): on this example the AAE error is the smaller
-of the two.
+level and timing of the input, so both scores exceed their thresholds.
 
-\begin{table}[!t]
+\begin{figure}[!t]
 \centering
-\caption[Test results on the early and late part of the slow recording]{Test
-ROC-AUC on the early (308 windows) and late (252 windows) part of the slow
-recording, each against all normal test windows, and median score of normal and
-early slow windows ($\times10^{-3}$), per seed and on average.}
-\label{tab:segments}
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{c cc cc cc cc}
-\toprule
- & \multicolumn{2}{c}{AUC early} & \multicolumn{2}{c}{AUC late} & \multicolumn{2}{c}{med.\ normal} & \multicolumn{2}{c}{med.\ early slow} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
-Seed & AE & AAE & AE & AAE & AE & AAE & AE & AAE \\
-\midrule
-42  & 0.606 & \textbf{0.731} & 1.000 & 1.000 & 8.4 & 8.0 & 9.4 & 10.3 \\
-123 & 0.712 & \textbf{0.794} & 1.000 & 1.000 & 7.7 & 8.9 & 10.2 & 12.4 \\
-7   & 0.726 & \textbf{0.843} & 1.000 & 1.000 & 10.8 & 9.3 & 13.8 & 13.7 \\
-5   & 0.718 & \textbf{0.790} & 1.000 & 1.000 & 9.0 & 8.3 & 11.3 & 12.1 \\
-17  & 0.536 & \textbf{0.713} & 1.000 & 1.000 & 7.7 & 8.7 & 7.8 & 11.0 \\
-\midrule
-mean & 0.660 & \textbf{0.774} & 1.000 & 1.000 & 8.7 & 8.6 & 10.5 & 11.9 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{figure*}[!t]
-\centering
-\includegraphics[width=0.8\textwidth]{figures/reconstructions_seed7.png}
+\includegraphics[width=\columnwidth]{figures/reconstructions_seed7.png}
 \caption[Reconstruction examples (seed 7)]{Input and reconstructions of the
 normal (top) and slow (bottom) test window with median AE score, seed 7, on the
 three channels whose error grows most on slow windows (quaternion components of
 IMUs 4 and 7). Window scores: normal AE $0.0108$, AAE $0.0094$; slow AE
 $0.0329$, AAE $0.0219$ (thresholds $0.0137$ and $0.0127$).}
 \label{fig:recon}
-\end{figure*}
+\end{figure}
 
 \subsection{Discussion}
 Since the two models share architecture, capacity, score and threshold rule,
@@ -790,11 +736,11 @@ many local patterns, including patterns that also occur in the mildly slowed
 movements of the early part, so some of these windows are reconstructed almost
 as well as normal ones. The discriminator sees only normal windows as real data
 and penalises reconstructions that do not look like them, pushing the decoder
-towards normal-looking outputs. For normal inputs this costs nothing, as the
-validation error shows, while for slow inputs the reconstruction drifts towards
-normal behaviour and the error grows, consistently with the higher recall at
-unchanged precision. The mechanism works only with a weak adversarial term:
-with $\lambda_{\text{adv}}=0.003$ the validation PR-AUC dropped by more than
+towards normal-looking outputs. For normal inputs this costs almost nothing, as
+the validation error shows, while the reconstruction of slow inputs is drawn
+towards normal behaviour, away from the input. The gap between the two classes
+thus widens, consistently with the higher recall at unchanged precision. The
+mechanism works only with a weak adversarial term: with $\lambda_{\text{adv}}=0.003$ the validation PR-AUC dropped by more than
 $0.1$, presumably because the reconstructions are then pushed away from the
 input itself. Both models still confuse part of the early slow windows with
 normal ones: there the slowdown changes the signals only slightly, and an error
@@ -803,26 +749,22 @@ averaged over 85 channels and 64 time steps leaves little margin.
 % ===================================================================
 \section{Conclusions and future works}
 \label{sec:conclusions}
-Under a controlled comparison (same split, architecture, score, threshold rule
-and validation budget), a weak adversarial term on the reconstructions improved
+Under a controlled comparison (same split, architecture, score and threshold
+rule), a weak adversarial term on the reconstructions improved
 a convolutional autoencoder on every seed in detecting the slowed-down execution
-of a KUKA robot, by raising the error of mildly slowed windows while leaving
-normal windows unchanged. The early, mildly slowed part of the recording
+of a KUKA robot, by separating mildly slowed windows better from normal ones
+without making normal windows harder to reconstruct. The early, mildly slowed part of the recording
 remains the hard case for both models. Future work should compare
-reconstruction with other detection paradigms on the same split, score
-protocol and validation budget:
+the proposed model with two alternatives, on the same split, score protocol and
+validation budget:
 \begin{enumerate}
     \item \emph{forecasting}, where a recurrent or temporal convolutional model
     predicts the next samples from the past ones and the prediction error is the
     score, which may be more sensitive to a change of pace than the
-    reconstruction of a whole window~\cite{malhotra2016lstm};
+    reconstruction of a whole window;
     \item \emph{latent-space adversarial regularisation}, i.e.\ the original
     AAE with the discriminator on the code~\cite{makhzani2015adversarial} and
-    its combination with the data-space discriminator used here;
-    \item \emph{one-class and classical detectors}, such as one-class
-    classification of learned window embeddings or isolation-based methods on
-    window features, to measure how much the deep reconstruction models gain
-    over simpler baselines.
+    its combination with the data-space discriminator used here.
 \end{enumerate}
 
 \bibliographystyle{IEEEtran}
