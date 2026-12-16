@@ -1,0 +1,5 @@
+\beamer@sectionintoc {1}{Introduzione}{2}{0}{1}
+\beamer@sectionintoc {2}{Metodo}{4}{0}{2}
+\beamer@sectionintoc {3}{Esperimenti}{6}{0}{3}
+\beamer@sectionintoc {4}{Risultati}{8}{0}{4}
+\beamer@sectionintoc {5}{Conclusioni}{10}{0}{5}

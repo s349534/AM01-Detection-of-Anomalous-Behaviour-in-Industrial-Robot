@@ -1,0 +1,150 @@
+\documentclass{beamer}
+
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{adjustbox}
+\usepackage{pgfpages}
+\usetheme{sintef}
+
+\ifdefined\shownotesoption
+  \setbeameroption{show notes on second screen=right}
+\else
+  \setbeameroption{hide notes}
+\fi
+
+\usefonttheme[onlymath]{serif}
+
+% -------------------------------------------------------------------------
+% Dati della presentazione — personalizzare per ogni progetto
+% -------------------------------------------------------------------------
+\title{AM01 — Detection of Anomalous Behaviour in Industrial Robot}
+\subtitle{Machine Learning in Application — Progetto di corso}
+\course{Machine Learning in Application}
+\author{Francesco D'Angelo (s349534) \and Adamo Nardelli (s346463) \and Miriana Sette (s349110) \and Michelangelo Ungolo (s349109)}
+\IDnumber{}
+\date{\today}
+
+% Immagine di sfondo della title slide (opzionale: commentare se non serve)
+\titlebackground*{assets/background}
+
+% -------------------------------------------------------------------------
+% Comandi utili
+% -------------------------------------------------------------------------
+\newcommand{\smallgap}{\vspace{0.25em}}
+\newcommand{\speechnote}[1]{\note{\scriptsize #1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% Indice automatico all'inizio di ogni sezione
+\AtBeginSection[]
+{
+    \begingroup
+    \themecolor{main}
+    \begin{frame}{Indice}
+        \tableofcontents[currentsection]
+    \end{frame}
+    \endgroup
+}
+
+\begin{document}
+
+\maketitle
+\speechnote{
+Buongiorno. Siamo il gruppo del progetto AM01 del corso Machine Learning in Application.
+
+Il tema del progetto è: Detection of Anomalous Behaviour in Industrial Robot.
+
+Questa presentazione è un template vuoto: sostituire i placeholder con il contenuto del progetto.
+}
+
+% =========================================================================
+% SEZIONE: Introduzione
+% =========================================================================
+\section{Introduzione}
+
+\begin{frame}{Introduzione}
+\framesubtitle{Obiettivo del progetto}
+\begin{itemize}
+  \item \textbf{TODO} Descrivere il problema di rilevamento delle anomalie
+  \item \textbf{TODO} Motivare l'importanza del progetto
+  \item \textbf{TODO} Definire lo scopo della presentazione
+\end{itemize}
+\speechnote{
+TODO: note da relatore per questa slide.
+}
+\end{frame}
+
+% =========================================================================
+% SEZIONE: Metodo
+% =========================================================================
+\section{Metodo}
+
+\begin{frame}{Metodo}
+\framesubtitle{Approccio adottato}
+\begin{itemize}
+  \item \textbf{TODO} Descrivere la metodologia
+  \item \textbf{TODO} Modelli e algoritmi utilizzati
+  \item \textbf{TODO} Pipeline di elaborazione
+\end{itemize}
+\speechnote{
+TODO: note da relatore per questa slide.
+}
+\end{frame}
+
+% =========================================================================
+% SEZIONE: Esperimenti
+% =========================================================================
+\section{Esperimenti}
+
+\begin{frame}{Esperimenti}
+\framesubtitle{Setup sperimentale}
+\begin{itemize}
+  \item \textbf{TODO} Dataset e dati utilizzati
+  \item \textbf{TODO} Configurazione dei modelli
+  \item \textbf{TODO} Metriche di valutazione
+\end{itemize}
+\speechnote{
+TODO: note da relatore per questa slide.
+}
+\end{frame}
+
+% =========================================================================
+% SEZIONE: Risultati
+% =========================================================================
+\section{Risultati}
+
+\begin{frame}{Risultati}
+\framesubtitle{Risultati ottenuti}
+\begin{itemize}
+  \item \textbf{TODO} Principali risultati
+  \item \textbf{TODO} Grafici e tabelle
+  \item \textbf{TODO} Discussione
+\end{itemize}
+\speechnote{
+TODO: note da relatore per questa slide.
+}
+\end{frame}
+
+% =========================================================================
+% SEZIONE: Conclusioni
+% =========================================================================
+\section{Conclusioni}
+
+\begin{frame}{Conclusioni}
+\framesubtitle{Cosa abbiamo imparato}
+\begin{itemize}
+  \item \textbf{TODO} Sintesi dei risultati
+  \item \textbf{TODO} Limitazioni
+  \item \textbf{TODO} Lavori futuri
+\end{itemize}
+\speechnote{
+TODO: note da relatore per questa slide.
+}
+\end{frame}
+
+% Slide finale di ringraziamento
+\backmatter
+
+\end{document}
