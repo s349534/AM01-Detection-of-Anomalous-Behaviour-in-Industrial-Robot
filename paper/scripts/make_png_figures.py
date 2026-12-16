@@ -118,7 +118,10 @@ def main() -> None:
     channels = np.argsort(-increase)[:3]
     print("channels:", [str(cols[j]) for j in channels])
 
-    fig, axes = plt.subplots(2, 3, figsize=(7.0, 3.6), sharex=True)
+    # Drawn at the width of one column, so the fonts keep their size in the paper.
+    plt.rcParams.update({"font.size": 7, "axes.titlesize": 7, "legend.fontsize": 7,
+                         "xtick.labelsize": 6, "ytick.labelsize": 6})
+    fig, axes = plt.subplots(2, 3, figsize=(3.5, 2.5), sharex=True)
     for row, (part, label) in enumerate((("test_normal", "normal"), ("test_anomaly", "slow"))):
         s_ae = res["ae"][part][2]
         i = int(np.argsort(s_ae)[len(s_ae) // 2])  # median AE score
@@ -128,15 +131,17 @@ def main() -> None:
               f"AAE {res['aae'][part][2][i]:.4f}")
         for col, j in enumerate(channels):
             ax = axes[row, col]
-            ax.plot(x[:, j], color="black", lw=1.4, label="input")
-            ax.plot(res["ae"][part][1][i][:, j], "--", color=COLORS["ae"], lw=1.1, label="AE")
-            ax.plot(res["aae"][part][1][i][:, j], "-.", color=COLORS["aae"], lw=1.1, label="AAE")
+            ax.plot(x[:, j], color="black", lw=1.1, label="input")
+            ax.plot(res["ae"][part][1][i][:, j], "--", color=COLORS["ae"], lw=0.9, label="AE")
+            ax.plot(res["aae"][part][1][i][:, j], "-.", color=COLORS["aae"], lw=0.9, label="AAE")
             ax.set_title(short_name(cols[j]) if row == 0 else "")
-            if row == 1:
-                ax.set_xlabel("time step in the window")
+            ax.tick_params(length=2, pad=1.5)
         axes[row, 0].set_ylabel(f"{label} window\nscaled value")
-    axes[0, 0].legend(loc="best", frameon=False)
-    fig.tight_layout()
+    axes[1, 1].set_xlabel("time step in the window")
+    fig.align_ylabels(axes[:, 0])
+    fig.tight_layout(pad=0.3, w_pad=0.5, h_pad=0.6, rect=(0, 0, 1, 0.93))
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper center", ncol=3,
+               frameon=False, borderaxespad=0.1)
     fig.savefig(out_dir / f"reconstructions_seed{args.seed}.png", bbox_inches="tight")
     plt.close(fig)
 
