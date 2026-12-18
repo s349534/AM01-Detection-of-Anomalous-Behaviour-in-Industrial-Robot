@@ -1,0 +1,133 @@
+\input{comune.tex}
+\begin{document}
+\titolo{3. Mappa del codice}{Dove sta ogni cosa del paper e quali righe saper spiegare}
+\tableofcontents
+I numeri di riga si riferiscono al commit \cod{617a5f8}.
+
+\section{Dal paper al codice}
+\begin{small}\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{9.6cm}}\toprule
+Nel paper & Nel codice\\\midrule
+Rimozione etichetta e \texttt{action} & \cod{src/data/preprocessing.py:84-104} (\cod{load_kuka_data})\\
+Scaler solo sul training, clipping & \cod{src/data/preprocessing.py:149-200} (\cod{fit_scaler_on_train})\\
+Assegnazione interleaved dei chunk & \cod{src/data/partitioning.py:55-82} (\cod{assign_chunks_spread})\\
+Guard band e stride & \cod{src/data/partitioning.py:106-184} (\cod{plan_partitions})\\
+Controllo automatico del leakage & \cod{src/data/partitioning.py:187-249} (\cod{verify_no_leakage})\\
+Finestre al volo & \cod{src/data/dataset.py:98-113} (\cod{KukaDataset.__getitem__})\\
+Encoder, decoder & \cod{src/models/autoencoder.py:64-278}\\
+Score, eq. 1 & \cod{src/models/autoencoder.py:420-466}; AAE: \cod{src/models/adversarial_ae.py:301-328}\\
+Training AE, early stopping & \cod{src/models/training.py:75-124} e \cod{:170-289}\\
+Discriminatore & \cod{src/models/adversarial_ae.py:130-173} (\cod{OutputDiscriminator})\\
+Hinge loss, eq. 5 & \cod{src/models/adversarial_ae.py:176-183}\\
+I due passi di training dell'AAE & \cod{src/models/adversarial_ae.py:412-443}\\
+Warm-up & \cod{src/models/adversarial_ae.py:582-618} (\cod{fit_aae})\\
+Soglia max-F1, eq. 6 & \cod{src/evaluation/metrics.py:149-209} (\cod{find_optimal_threshold})\\
+ROC-AUC, PR-AUC & \cod{src/evaluation/metrics.py:92-123} (\cod{calculate_auc})\\
+Griglie & \cod{src/validation/search_space.py:38-86} e \cod{:126-166}\\
+Scelta della configurazione & \cod{src/validation/analyze_results.py:235-245} e \cod{:305-322}\\
+Training finale su 5 seed & \cod{src/models/train_ae.py}, \cod{src/models/train_aae.py}\\
+Configurazione finale & \cod{config/params_validated.yaml}\\
+Tabelle III e IV & \cod{reports/tables/ae_final_metrics.csv}, \cod{aae_final_metrics.csv}\\
+Figure & \cod{paper/scripts/export_figure_data.py}, \cod{make_png_figures.py}\\\bottomrule
+\end{tabularx}\end{small}
+
+\section{Il flusso completo}
+\begin{center}\begin{tikzpicture}[font=\scriptsize,node distance=.35cm,b/.style={draw,fill=blu!8,rounded corners=2pt,align=center,minimum height=.9cm,minimum width=2.1cm},>=Stealth]
+\node[b](a){preprocessing\\(scaler, piano)};\node[b,right=of a](c){griglia AE\\18 config.\ $\times$ 3 seed};\node[b,right=of c](d){\texttt{analyze\_results}\\$W,L$, filtri};\node[b,right=of d](e){griglia AAE\\12 config.\ $\times$ 3 seed};\node[b,right=of e](f){training finale\\5 seed $\times$ 2};
+\foreach \x/\y in {a/c,c/d,d/e,e/f}\draw[->](\x)--(\y);
+\end{tikzpicture}\end{center}
+Sul cluster lo esegue un solo job: \cod{hpc/slurm_full_pipeline.sh}. I comandi locali sono nel \cod{README.md}.
+
+\section{Cinque pezzi da saper spiegare riga per riga}
+\subsection{Assegnazione dei chunk}
+\begin{small}
+\begin{verbatim}
+for c in range(n_chunks):
+    deficit = (c + 1) * quotas - assigned
+    deficit[remaining == 0] = -np.inf
+    p = int(np.argmax(deficit))
+    owner[c] = p
+\end{verbatim}
+\end{small}
+Dopo $c+1$ chunk ogni partizione \emph{dovrebbe} averne $(c+1)\cdot$quota. Il chunk va a chi è più indietro. Risultato: partizioni sparse uniformemente, in modo \textbf{deterministico} (nessun seed). Inizio reale: train, train, val, train, test, train, train, train, val\ldots{} Per il lento: val, test, val, test\ldots
+
+\textbf{Lunghezza reale dei chunk:} \cod{np.linspace} (riga 141) divide la registrazione in parti quasi uguali, quindi circa 1021 campioni per il normale e 1013 per il lento, non esattamente 1024.
+
+\subsection{Guard band}
+\begin{small}
+\begin{verbatim}
+guard = np.where(next_owner != owner[chunks_idx], gap, 0)
+usable = chunk_lengths[chunks_idx] - guard
+last_local = usable - window_size
+\end{verbatim}
+\end{small}
+Se il chunk successivo è di un'altra partizione, gli ultimi \cod{gap}$=W$ campioni non si usano. Le finestre non escono mai dal proprio chunk. Serve anche a evitare che l'ultima finestra di training sia adiacente alla prima di test.
+
+\subsection{Scaler}
+\begin{small}
+\begin{verbatim}
+train_rows = normal[train_mask]
+scaler = MinMaxScaler(feature_range=(-1, 1))
+scaler.fit(train_rows)
+\end{verbatim}
+\end{small}
+\cod{fit} solo sulle righe coperte da finestre di training; \cod{transform} su tutto; poi \cod{np.clip}.
+\begin{occhio}
+Il \cod{manifest.json} salvato riporta \cod{window_size: 32}, perché il preprocessing gira \emph{prima} della ricerca, con la $W$ di partenza. Le finestre si ricalcolano poi per ogni $W$ (\cod{dataset.py:180-186}). I conteggi di tabella I sono quindi quelli con $W=64$ e non quelli del manifest. Non c'è leakage: lo scaler vede comunque solo righe dei chunk di training.
+\end{occhio}
+
+\subsection{Un batch dell'AAE}
+\begin{small}
+\begin{verbatim}
+optimizer_disc.zero_grad()                          # passo D
+with torch.no_grad():
+    x_fake = model.decode(model.encode(x_conv))
+loss_disc = hinge_loss_discriminator(
+    model.discriminate(x_conv), model.discriminate(x_fake))
+loss_disc.backward(); _clip(disc_params); optimizer_disc.step()
+
+optimizer_ae.zero_grad()                            # passo G
+x_hat = model.decode(model.encode(x_conv))
+loss_recon = rec_criterion(x_hat, x_conv)
+loss_adv = hinge_loss_generator(model.discriminate(x_hat))
+loss_ae = reconstruction_weight*loss_recon + adversarial_weight*loss_adv
+loss_ae.backward(); _clip(ae_params); optimizer_ae.step()
+\end{verbatim}
+\end{small}
+\begin{itemize}
+\item \textbf{Perché \cod{no_grad} nel passo D?} Lì si aggiorna solo il discriminatore: non servono gradienti su encoder e decoder.
+\item \textbf{Il discriminatore è ``fisso'' nel passo G?} Il gradiente lo \emph{attraversa}, perché serve a correggere $\Xh$, ma \cod{optimizer_ae} contiene solo i parametri di encoder e decoder. I gradienti rimasti su D si azzerano al batch successivo.
+\item \textbf{Perché ricalcolare \cod{x_hat}?} Quello del passo D è senza grafo dei gradienti.
+\end{itemize}
+
+\subsection{Early stopping}
+\begin{small}
+\begin{verbatim}
+best_state = copy.deepcopy(model.state_dict())
+\end{verbatim}
+\end{small}
+Il \cod{deepcopy} è essenziale: \cod{state_dict()} restituisce riferimenti ai tensori vivi. Senza copia, ``ripristinare i pesi migliori'' ripristinerebbe gli \emph{ultimi}. È un bug che abbiamo avuto e corretto: un buon aneddoto se chiedono delle difficoltà.
+
+\section{Dettagli che possono chiedere}
+\begin{itemize}
+\item \textbf{Seed} (\cod{src/utils/seed.py}): fissa \cod{random}, NumPy e PyTorch. Non impone algoritmi deterministici su GPU, quindi due run uguali possono differire.
+\item \textbf{Stesso seed, stessa inizializzazione?} Verificato: encoder e decoder di AE e AAE partono da pesi \emph{identici}. L'ordine dei batch invece cambia, perché creare il discriminatore consuma numeri casuali.
+\item \textbf{Deviazione standard:} \cod{ddof=1}, cioè campionaria (divide per $n-1$).
+\item \textbf{Finestre al volo:} in memoria ci sono due sole matrici; ogni finestra è una vista. Cambiare $W$ non richiede di rifare il preprocessing.
+\item \textbf{Layout:} il DataLoader dà $(B,W,C)$, \cod{Conv1d} vuole $(B,C,W)$: ci pensa \cod{_format_input}.
+\item \textbf{Test:} 121 test in \cod{tests/} su partizioni, assenza di sovrapposizioni, metriche, forme dei modelli, griglie e warm-up.
+\item \textbf{Checkpoint ``migliore'':} \cod{ae_baseline.pth} e \cod{aae_final.pth} sono scelti sulla PR-AUC di validation; le medie del paper usano tutti e 5 i seed.
+\end{itemize}
+
+\begin{occhio}
+\textbf{Commenti nel codice rimasti indietro.} Se aprite i file davanti ai docenti potreste trovare:
+\begin{itemize}
+\item docstring con 86 canali e filtri 64-32-16 (\cod{autoencoder.py}): i valori finali sono 85 e 128-64-32;
+\item MAE come default nelle funzioni: la configurazione usa MSE ovunque (\cod{training.loss}, \cod{reconstruction_metric});
+\item intestazione di \cod{adversarial_ae.py} con discriminatore MLP e cross-entropy: è la modalità \cod{latent}, implementata ma non usata nel paper. La finale è \cod{mode: output};
+\item \cod{hidden_layers: [16, 8]} in configurazione: riguarda solo la modalità \cod{latent};
+\item \cod{beta1: 0.5} sotto \cod{training}: encoder e decoder usano $(0{,}9;\,0{,}999)$;
+\item intestazione di \cod{train_ae.py}: parla di 3 seed e di scelta sul \emph{test}. Il codice (riga 339) sceglie sulla \emph{validation} e i seed sono 5.
+\end{itemize}
+L'ultima è la più pericolosa: sembra ammettere un errore metodologico che il codice non commette.
+\end{occhio}
+\end{document}

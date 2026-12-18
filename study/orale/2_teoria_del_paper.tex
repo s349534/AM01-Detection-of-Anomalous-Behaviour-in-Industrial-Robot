@@ -1,0 +1,393 @@
+\input{comune.tex}
+\newcommand{\dove}[1]{{\small\textcolor{blu}{\textbf{Nel paper:} #1}}\par}
+\begin{document}
+\titolo{2. La teoria dietro il paper}{Ogni concetto citato nel paper, spiegato da zero e nell'ordine in cui compare}
+\tableofcontents
+
+\section{Come leggere questo documento}
+Segue l'ordine del paper. Per ogni concetto trovate dove compare, l'idea intuitiva, la formula, un esempio con numeri e il legame con il nostro progetto. Gli esempi piccoli si rifanno a mano: fatelo, perché all'orale può capitare di doverli ripetere alla lavagna.
+
+% ------------------------------------------------------------------
+\section{Il problema: anomaly detection}
+\dove{Introduzione e II-A.}
+
+\subsection{Perché modellare il normale}
+Un classificatore supervisionato impara il confine tra due classi, quindi ha bisogno di molti esempi di entrambe. Nell'industria le anomalie sono rare, costose da provocare e diverse tra loro: un classificatore riconoscerebbe bene solo quelle già viste. L'alternativa è imparare \emph{una sola} classe, il normale, e misurare quanto un nuovo dato se ne discosta.
+
+\begin{tabularx}{\textwidth}{lXX}\toprule
+Impostazione & Dati usati in training & Che cosa richiede\\\midrule
+Supervisionata & normali e anomali etichettati & molte anomalie rappresentative\\
+Semi-supervisionata & solo normali & la certezza che il training sia pulito\\
+Non supervisionata & misti, senza etichette & che le anomalie siano poche\\\bottomrule
+\end{tabularx}
+
+\textbf{Il nostro caso} è il secondo, con una precisazione: usiamo una \emph{validation} etichettata, con entrambe le classi, per scegliere iperparametri e soglia. ``Semi-supervised'' ha anche un altro significato, cioè pochi dati etichettati e molti no: specificate sempre quale intendete.
+
+\subsection{Tipi di anomalia}
+\begin{itemize}
+\item \textbf{Puntuale:} un singolo valore fuori posto, come un picco.
+\item \textbf{Contestuale:} un valore normale in sé, ma sbagliato in quel momento.
+\item \textbf{Collettiva:} una sequenza anomala nel suo insieme, anche se ogni valore è plausibile.
+\end{itemize}
+L'esecuzione rallentata è collettiva: il paper parla di ``combination and timing of plausible values''. Da qui la scelta di lavorare su \emph{finestre} e non su singoli campioni.
+
+\subsection{Score, ordinamento, decisione}
+Un rilevatore produce uno \textbf{score} continuo $s(\X)$. Solo dopo si applica una \textbf{soglia} $\tau$ per decidere. Sono due problemi distinti: lo score può ordinare bene le finestre e la soglia essere scelta male, o viceversa. Le AUC giudicano il primo, precision, recall e F1 giudicano i due insieme.
+
+% ------------------------------------------------------------------
+\section{Autoencoder}
+\dove{II-A, eq. 1 e 2; III-E.}
+
+\subsection{L'idea}
+Si costringe la rete a ricopiare l'ingresso passando per una strettoia. Non potendo memorizzare tutto, conserva solo le regolarità che servono a ricostruire bene \emph{i dati visti}, cioè quelli normali.
+\[\z=E_\theta(\X),\qquad \Xh=D_\phi(\z),\qquad \min_{\theta,\phi}\frac1N\sum_i e(\X_i)\]
+È un apprendimento \textbf{self-supervised}: il bersaglio è l'ingresso stesso e non servono etichette.
+
+\subsection{L'interpretazione geometrica}
+I dati normali non riempiono tutto lo spazio a $85\times64=5440$ dimensioni: un robot ha pochi giunti e ripete gli stessi movimenti, quindi i dati stanno vicino a una superficie di dimensione molto minore (\emph{manifold}). L'autoencoder impara quella superficie: l'encoder dà le coordinate sulla superficie, il decoder riporta nello spazio originale. L'errore di ricostruzione misura, in modo approssimato, \textbf{la distanza del dato dalla superficie del normale}.
+
+\subsection{Il bottleneck}
+\begin{itemize}
+\item \textbf{Troppo stretto:} non rappresenta nemmeno la variabilità normale. L'errore è alto per tutti e le classi si confondono.
+\item \textbf{Troppo largo:} la rete può approssimare l'identità. Ricostruisce bene anche le anomalie e lo score perde significato.
+\end{itemize}
+Nel paper la capacità ha due manopole: i canali latenti $L$ e la larghezza dei filtri. Il latente $32\times16=512$ contiene circa $10{,}6$ volte meno valori dell'ingresso.
+
+\subsection{Il legame con la PCA}
+Se encoder e decoder sono lineari e la loss è l'MSE, la soluzione ottima proietta i dati sullo stesso sottospazio delle prime componenti principali. Un autoencoder non lineare è quindi una generalizzazione della PCA: può seguire superfici curve e non solo piani.
+
+\subsection{Il punto debole}
+Nulla, nella loss, chiede di ricostruire \emph{male} le anomalie: lo si spera. La speranza fallisce in due casi:
+\begin{enumerate}
+\item la rete generalizza troppo e ricostruisce pattern locali comuni anche alle anomalie;
+\item l'anomalia è \emph{più semplice} del normale: un segnale debole e liscio ha errore piccolo in assoluto.
+\end{enumerate}
+Il secondo caso ci riguarda: nella parte iniziale del lento l'errore su accelerometri e giroscopi è più \emph{basso} che nel normale. Il primo caso è quello che l'AAE cerca di correggere.
+
+% ------------------------------------------------------------------
+\section{L'errore quadratico medio}
+\dove{eq. 1.}
+\[e(\X)=\frac{1}{CW}\|\X-\Xh\|_F^2=\frac{1}{CW}\sum_{c}\sum_{t}(x_{c,t}-\hat x_{c,t})^2\]
+La \textbf{norma di Frobenius} di una matrice è la radice della somma dei quadrati di tutti gli elementi: come la norma euclidea, trattando la matrice come un lungo vettore.
+
+\textbf{Esempio.} $\X=\begin{pmatrix}1&0\\0{,}5&-1\end{pmatrix}$, $\Xh=\begin{pmatrix}0{,}8&0\\0{,}5&-0{,}6\end{pmatrix}$. Differenze: $0{,}2;\,0;\,0;\,-0{,}4$. Quadrati: $0{,}04+0{,}16=0{,}20$. Diviso 4: $e=0{,}05$.
+
+\textbf{Perché il quadrato.} Pesa di più gli scarti grandi, è derivabile ovunque, e minimizzarlo equivale alla \textbf{massima verosimiglianza} se si assume rumore gaussiano con varianza costante: $-\log p(\X|\Xh)=\frac{1}{2\sigma^2}\|\X-\Xh\|^2+\text{cost}$. La MAE corrisponde invece a un rumore di Laplace ed è meno sensibile ai valori estremi.
+
+\textbf{L'effetto della media: la diluizione.} Si divide per 85 canali. Se un solo canale ha un errore di $0{,}5$ in ogni istante, lo score cresce di appena $0{,}25/85=0{,}0029$. Per il seed 7 l'errore mediano normale dell'AE è $0{,}0108$ e la soglia $0{,}0137$: quell'anomalia, evidente su un canale, arriverebbe appena alla soglia. È il senso dell'ultima frase della discussione, ``an error averaged over 85 channels and 64 time steps leaves little margin''.
+
+\textbf{Training e inferenza.} La funzione è la stessa, cambia che cosa varia. In training i dati sono fissi e si muovono i pesi; in inferenza i pesi sono fissi e si confrontano i dati.
+
+% ------------------------------------------------------------------
+\section{Reti convoluzionali 1D}
+\dove{II-A, eq. 3; III-E; fig. 1.}
+
+\subsection{L'operazione}
+\[h_o[t]=b_o+\sum_{c=1}^{C}\sum_{j=0}^{k-1}w_{o,c,j}\;x_c[t+j-\lfloor k/2\rfloor]\]
+Per ogni istante $t$ il filtro $o$ guarda $k$ campioni attorno a $t$, su \emph{tutti} i canali, e ne fa una somma pesata.
+
+\textbf{Esempio} con un canale, $k=3$, pesi $(-1,0,1)$, bias 0: su $x=(2,2,3,5,5)$ l'uscita all'istante centrale è $-2+5=3$. È un filtro che misura la pendenza: alto dove il segnale sale, zero dove è costante. In training questi pesi si imparano.
+
+\textbf{Precisazione:} matematicamente è una \emph{cross-correlazione}, perché il filtro non viene ribaltato. Nel deep learning si chiama comunque convoluzione.
+
+\subsection{Perché le convoluzioni}
+\begin{itemize}
+\item \textbf{Weight sharing:} $w$ non dipende da $t$. Lo stesso filtro riconosce un pattern ovunque compaia.
+\item \textbf{Località:} ogni filtro vede un intervallo breve; gli strati successivi combinano gli intervalli.
+\item \textbf{Pochi parametri:} il primo strato ne ha $85\cdot128\cdot5+128=54\,528$. Uno strato denso dalla finestra appiattita (5440 valori) a 128 unità ne avrebbe $5440\cdot128+128=696\,448$.
+\item \textbf{Equivarianza alla traslazione:} se l'ingresso si sposta nel tempo, si sposta anche l'uscita.
+\end{itemize}
+
+\subsection{Dimensioni}
+Con lunghezza $W$, kernel $k$, padding $p$, stride $s$:
+\[\text{convoluzione: }\Big\lfloor\frac{W+2p-k}{s}\Big\rfloor+1\qquad\qquad\text{trasposta: }(W-1)s-2p+k\]
+\begin{center}\small\begin{tabular}{lll}\toprule
+Strato & Conto & Lunghezza\\\midrule
+Conv $k=5,p=2$ & $64+4-5+1$ & 64\\
+MaxPool 2 & $64/2$ & 32\\
+Conv $k=3,p=1$, poi MaxPool 2 & $32\to32/2$ & 16\\
+Conv $k=3,p=1$; conv $k=1$ & & 16\\
+ConvT $k=4,s=2,p=1$ & $15\cdot2-2+4$ & 32\\
+ConvT $k=4,s=2,p=1$ & $31\cdot2-2+4$ & 64\\
+Discriminatore: 3 conv $k=4,s=2,p=1$ & $64\to32\to16\to8$ & 8\\\bottomrule
+\end{tabular}\end{center}
+
+\subsection{Gli elementi dell'architettura}
+\begin{description}[leftmargin=0pt]
+\item[Max-pooling.] Tiene il massimo ogni due campioni. Dimezza la lunghezza, amplia ciò che gli strati successivi vedono e rende meno sensibili a piccoli spostamenti.
+\item[Convoluzione trasposta.] Fa il percorso inverso: ogni valore in ingresso ``spande'' un kernel in uscita e le sovrapposizioni si sommano. È un upsampling \emph{con pesi imparati}. Non è l'inversa esatta della convoluzione. Un kernel multiplo dello stride ($4=2\cdot2$) distribuisce le sovrapposizioni in modo uniforme e riduce gli artefatti a scacchiera.
+\item[Convoluzione $1\times1$.] Combina i canali nello stesso istante, senza guardare i vicini. Qui proietta sui canali latenti $L$.
+\item[ReLU,] $\max(0,x)$: introduce la non linearità; senza, tanti strati equivarrebbero a uno solo.
+\item[LeakyReLU,] $x$ se positivo e $0{,}2x$ se negativo: il gradiente non si annulla mai. Nel discriminatore conta, perché da lì passa il gradiente verso il generatore.
+\item[Tanh] in uscita: produce valori in $(-1,1)$, lo stesso intervallo dei dati scalati.
+\end{description}
+
+\subsection{Campo recettivo}
+È quanti campioni d'ingresso influenzano un'uscita: $r_l=r_{l-1}+(k_l-1)\,j_{l-1}$, dove $j$ è il prodotto degli stride precedenti.
+\begin{center}\small\begin{tabular}{lccccc}\toprule
+Strato & conv 5 & pool 2 & conv 3 & pool 2 & conv 3\\\midrule
+$r$ & 5 & 6 & 10 & 12 & 20\\ $j$ in uscita & 1 & 2 & 2 & 4 & 4\\\bottomrule
+\end{tabular}\end{center}
+Ogni istante latente riassume quindi 20 campioni, un quinto di un passo tipico del programma (100). La rete vede la \emph{forma locale} dei segnali, non la durata di un'azione: un motivo plausibile per cui il rallentamento lieve è difficile.
+
+% ------------------------------------------------------------------
+\section{Reti avversarie (GAN)}
+\dove{II-B, eq. 4.}
+
+\subsection{Il gioco}
+Due reti con scopi opposti. Il \textbf{discriminatore} $D$ impara a distinguere dati veri e generati; il \textbf{generatore} $G$ impara a ingannarlo. L'analogia classica: falsario contro poliziotto.
+\[\min_G\max_D V(D,G)=\mathbb{E}_{x\sim p_{data}}[\log D(x)]+\mathbb{E}_{u\sim p_u}[\log(1-D(G(u)))]\]
+$D(x)\in(0,1)$ è la probabilità che $x$ sia vero. Il primo termine premia $D$ se riconosce i veri, il secondo se riconosce i falsi.
+
+\subsection{Perché all'ottimo le distribuzioni coincidono}
+\textbf{Passo 1: il discriminatore ottimo.} Fissato $G$, per ogni $x$ si massimizza $a\log y+b\log(1-y)$ con $a=p_{data}(x)$ e $b=p_G(x)$. Derivando, $\frac ay-\frac{b}{1-y}=0$, da cui
+\[D^*(x)=\frac{p_{data}(x)}{p_{data}(x)+p_G(x)}\]
+\textbf{Passo 2: si sostituisce.} Si ottiene $V(D^*,G)=-\log4+2\,\mathrm{JSD}(p_{data}\,\|\,p_G)$. La divergenza di Jensen--Shannon è sempre $\ge0$ e vale 0 solo se le due distribuzioni coincidono. Quindi il minimo è $p_G=p_{data}$, dove $D^*=\frac12$ ovunque: il discriminatore tira a indovinare.
+
+\subsection{Perché sono difficili da addestrare}
+\begin{itemize}
+\item \textbf{Gradienti che svaniscono:} se $D$ è quasi perfetto, $D(G(u))\approx0$ e $\log(1-D)$ è piatto: il generatore non sa come migliorare.
+\item \textbf{Discriminatore troppo debole:} il segnale che dà non è informativo.
+\item \textbf{Oscillazioni:} non si scende verso un minimo, si cerca un equilibrio tra due giocatori.
+\item \textbf{Mode collapse:} $G$ produce poche varianti che ingannano $D$. Da noi è improbabile, perché la ricostruzione vincola ogni uscita al proprio ingresso.
+\end{itemize}
+
+% ------------------------------------------------------------------
+\section{Dove mettere il discriminatore}
+\dove{II-B, tra eq. 4 ed eq. 5.}
+
+\subsection{Sul latente: l'AAE di Makhzani}
+Il generatore è l'encoder. Il discriminatore confronta i codici $\z=E(\X)$ con campioni di un \textbf{prior} $p(\z)$, per esempio $\mathcal N(0,I)$. All'equilibrio la distribuzione complessiva dei codici (\emph{aggregated posterior}) assomiglia al prior: il latente diventa compatto e senza buchi.
+
+\textbf{Confronto con il VAE.} Anche il VAE spinge i codici verso un prior, ma con un termine KL calcolato in formula per ogni esempio. L'AAE usa un discriminatore: basta saper \emph{campionare} dal prior, e il vincolo agisce sull'insieme dei codici e non sul singolo.
+
+\subsection{Sui dati: la nostra scelta}
+Il generatore è \emph{tutto} l'autoencoder. Il discriminatore confronta finestre vere e ricostruite.
+
+\begin{tabularx}{\textwidth}{lXX}\toprule
+& Sul latente & Sulle ricostruzioni (noi)\\\midrule
+``Vero'' & campioni del prior & finestre normali $\X$\\
+``Falso'' & codici $E(\X)$ & ricostruzioni $\Xh$\\
+Generatore & encoder & encoder e decoder\\
+Che cosa regolarizza & la forma del latente & l'aspetto dell'uscita\\
+Effetto sullo score & indiretto & diretto\\\bottomrule
+\end{tabularx}
+
+\subsection{Il termine avversario come regolarizzatore}
+\[\mathcal L_G=\underbrace{\lambda_{rec}\mathcal L_{rec}}_{\text{fedele all'ingresso}}-\underbrace{\ladv\,\overline{D(\Xh)}}_{\text{realistico}}\]
+Un \textbf{regolarizzatore} aggiunge alla loss una preferenza che non dipende dall'errore sui dati. Qui la preferenza è: ``tra le ricostruzioni possibili, scegli quelle che sembrano un normale vero''. L'MSE da solo tende a uscite \emph{medie} e lisce: se più soluzioni sono plausibili, minimizza l'errore stando nel mezzo. Il discriminatore penalizza questo aspetto poco realistico.
+
+\textbf{Perché conta solo il rapporto dei pesi.} Moltiplicare tutta la loss per una costante non sposta il minimo; con Adam, che divide per la scala dei gradienti, non cambia quasi neppure il passo. Per questo il paper fissa $\lambda_{rec}=1$. Non è esatto al cento per cento: weight decay e clipping rompono leggermente l'invarianza.
+
+\textbf{Il compromesso.} Con $\ladv=0$ si torna all'AE. Con $\ladv$ grande la rete sacrifica la fedeltà: anche il normale viene ricostruito in modo plausibile ma sbagliato, e le classi si mescolano.
+
+% ------------------------------------------------------------------
+\section{Hinge loss}
+\dove{eq. 5 e 8.}
+\[\mathcal L_D=\mathbb E[\max(0,1-D(\X))]+\mathbb E[\max(0,1+D(\Xh))],\qquad \mathcal L_G^{adv}=-\mathbb E[D(\Xh)]\]
+$D$ restituisce un \textbf{punteggio illimitato}, non una probabilità. Viene dalle SVM: si chiede di stare dalla parte giusta \emph{con un margine} di 1.
+\begin{center}\small\begin{tabular}{cccc}\toprule
+Finestra & $D$ & Contributo a $\mathcal L_D$ & Significato\\\midrule
+vera & $1{,}6$ & 0 & già oltre il margine: nessun gradiente\\
+vera & $0{,}4$ & $0{,}6$ & giusta ma dentro il margine\\
+vera & $-0{,}5$ & $1{,}5$ & sbagliata\\
+ricostruita & $-1{,}3$ & 0 & già riconosciuta con margine\\
+ricostruita & $0{,}2$ & $1{,}2$ & sta ingannando $D$\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Due vantaggi.} Gli esempi facili non rafforzano più il discriminatore. Il generatore ha una loss \emph{lineare} in $D$, quindi il gradiente rispetto al punteggio è sempre $-1$: non svanisce nemmeno se $D$ vince.
+
+\textbf{Leggere la figura 5 (destra).} L'asse riporta $-\overline{D(\Xh)}$. Valore $1{,}75$ significa punteggio medio $-1{,}75$: riconosciute con ampio margine. Valore $1{,}31$ significa $-1{,}31$: ancora riconosciute, ma meno. Se arrivasse a 0, $D$ sarebbe indeciso.
+
+% ------------------------------------------------------------------
+\section{Lipschitz e spectral normalisation}
+\dove{II-B, dopo eq. 5; III-F.}
+Una funzione è \textbf{$K$-Lipschitz} se $|f(x)-f(y)|\le K\|x-y\|$: non può cambiare più velocemente di $K$. Un discriminatore senza questo limite può diventare ripidissimo vicino al confine e piatto altrove, dando gradienti enormi o nulli.
+
+Per uno strato lineare $f(x)=Ax$, la costante è il \textbf{massimo valore singolare} $\sigma(A)$: quanto al massimo la matrice allunga un vettore. La spectral normalisation usa
+\[\bar A=A/\sigma(A)\quad\Rightarrow\quad\sigma(\bar A)=1\]
+Una composizione di funzioni ha costante al più pari al prodotto delle costanti. Con ogni strato a 1 e attivazioni come LeakyReLU (costante 1), l'intera rete resta limitata.
+
+\textbf{Esempio.} $A=\mathrm{diag}(3;\,0{,}5)$: $\sigma=3$, quindi $\bar A=\mathrm{diag}(1;\,0{,}17)$.
+
+\textbf{Come si calcola.} Con la \emph{power iteration}: si tengono due vettori $u,v$ e si ripete $v\leftarrow A^\top u/\|A^\top u\|$, $u\leftarrow Av/\|Av\|$; allora $\sigma\approx u^\top Av$. Basta un'iterazione per aggiornamento, perché i pesi cambiano poco.
+
+\begin{occhio}
+Due sottigliezze. Primo: per le convoluzioni si normalizza la matrice dei pesi ``srotolata'', che approssima la vera norma dell'operatore. Secondo: il nostro discriminatore ha anche la batch normalisation, che non è soggetta al vincolo. Il limite di Lipschitz va quindi inteso come controllo pratico, non come garanzia rigorosa.
+\end{occhio}
+
+% ------------------------------------------------------------------
+\section{Serie temporali: finestre, autocorrelazione, drift}
+\dove{II-C, III-A, III-B.}
+\textbf{Sliding window.} Una finestra di lunghezza $W$ si sposta di uno \emph{stride} $S$. Da $n$ campioni si ottengono $\lfloor(n-W)/S\rfloor+1$ finestre. Due finestre consecutive condividono $W-S$ campioni: con $S=W/4$ il 75\%, con $S=W/2$ il 50\%.
+
+\textbf{Autocorrelazione a ritardo 1.} È la correlazione tra il segnale e se stesso spostato di un campione:
+\[\rho_1=\frac{\sum_t(x_t-\bar x)(x_{t+1}-\bar x)}{\sum_t(x_t-\bar x)^2}\]
+Vicina a 1: campioni consecutivi quasi uguali, quindi il file è in ordine temporale e il segnale è lento rispetto al campionamento. Vicina a 0: il rumore domina, come su alcuni accelerometri. Se le righe fossero mescolate sarebbe circa 0 ovunque.
+
+\textbf{Drift, o non stazionarietà.} Le statistiche cambiano nel tempo, per esempio per temperatura o condizioni di lavoro. Conseguenza: i dati non sono i.i.d., e \emph{dove} si taglia la registrazione influenza il risultato.
+
+% ------------------------------------------------------------------
+\section{Data leakage}
+\dove{II-C, III-B, III-C.}
+Il leakage è informazione del test che entra, anche indirettamente, nell'addestramento o nelle scelte. Produce risultati ottimistici che non si ripetono nell'uso reale.
+
+\textbf{Perché lo split casuale sarebbe sbagliato.} Con stride 16 e $W=64$, una finestra di test avrebbe quasi sicuramente in training una ``gemella'' con 48 campioni su 64 in comune. Il modello sarebbe premiato per aver memorizzato.
+
+\textbf{Perché i chunk e la guard band.} Assegnando interi chunk, finestre sovrapposte finiscono nella stessa partizione. La guard band aggiunge una distanza di $W$ campioni al confine, perché campioni adiacenti ma non condivisi sono comunque quasi uguali.
+
+\textbf{Perché lo scaler solo sul training.} Minimo e massimo calcolati su tutto conterrebbero informazione del test.
+
+\textbf{Interleaved contro cronologico.} Il primo distribuisce ogni partizione su tutta la registrazione: le partizioni sono confrontabili, ma vicine. Il secondo simula ``addestro sul passato, predico il futuro'': più severo, ma con drift confronta condizioni diverse. Il primo risponde a ``distinguo le classi in condizioni comparabili?'', il secondo a ``il modello regge nel futuro?''.
+
+% ------------------------------------------------------------------
+\section{Il point adjustment e la critica di Kim et al.}
+\dove{II-C.}
+\textbf{Che cos'è.} Se almeno un istante di un segmento anomalo supera la soglia, tutti gli istanti del segmento contano come rilevati. L'argomento a favore: in pratica basta un allarme per evento.
+
+\textbf{Perché è ingannevole.} Prendiamo uno score \emph{casuale} uniforme in $[0,1]$ e soglia $0{,}99$. Un segmento di $\ell$ istanti viene ``mancato'' solo se tutti stanno sotto soglia, con probabilità $0{,}99^{\ell}$. Con $\ell=500$:
+\[R_{PA}=1-0{,}99^{500}\approx0{,}993\]
+Con il 5\% di anomalie e falsi positivi all'1\%:
+\[P_{PA}=\frac{0{,}05\cdot0{,}993}{0{,}05\cdot0{,}993+0{,}95\cdot0{,}01}\approx0{,}84\qquad F1_{PA}\approx0{,}91\]
+Senza aggiustamento lo stesso score casuale ha $R=0{,}01$, $P=0{,}05$, $F1\approx0{,}017$. Più il segmento è lungo, più l'effetto cresce, e la nostra anomalia è un'unica registrazione lunghissima: con il point adjustment basterebbe una finestra.
+
+\textbf{Le loro raccomandazioni:} riportare F1 senza aggiustamento; eventualmente PA\%K, che aggiusta solo se è rilevata almeno una frazione $K$ del segmento; confrontarsi con un modello \emph{non addestrato}. Noi seguiamo la prima. La terza manca nel paper.
+
+% ------------------------------------------------------------------
+\section{Metriche con soglia}
+\dove{II-D, eq. 6.}
+\[P=\frac{TP}{TP+FP}\qquad R=\frac{TP}{TP+FN}\qquad FPR=\frac{FP}{FP+TN}\qquad F1=\frac{2PR}{P+R}\]
+\textbf{Precision:} degli allarmi dati, quanti erano veri. \textbf{Recall:} delle anomalie, quante trovate.
+
+\textbf{Perché la media armonica.} Con $P=1$ e $R=0{,}01$ la media aritmetica è $0{,}505$, l'F1 è $0{,}02$. Conta il valore peggiore.
+
+\textbf{Esempio reale} (AAE, seed 7): TP 438, FN 122, FP 117, TN 835. $P=438/555=0{,}789$; $R=438/560=0{,}782$; $F1=0{,}786$.
+
+\textbf{Il riferimento banale.} Dire sempre ``anomalo'' dà $P=0{,}37$, $R=1$, $F1=0{,}541$. I nostri F1 vanno letti rispetto a $0{,}54$, non a 0.
+
+\textbf{La precision dipende dalla prevalenza} $\pi$, cioè dalla frazione di anomalie:
+\[P=\frac{\pi R}{\pi R+(1-\pi)FPR}\]
+Con i valori medi dell'AAE ($R=0{,}767$, $FPR=0{,}183$) e $\pi=0{,}37$ si ha $P\approx0{,}71$. In un impianto con $\pi=0{,}01$ la stessa soglia darebbe $P\approx0{,}04$: 96 allarmi su 100 sarebbero falsi. Va detto se chiedono dell'uso reale.
+
+\subsection{La soglia}
+$\tau^\star=\arg\max_\tau F1(\tau)$ sulla validation. Bastano come candidati gli score osservati, perché tra due score consecutivi le decisioni non cambiano. Va scelta in validation perché anche la soglia è un parametro ``imparato'': sceglierla sul test sarebbe leakage.
+
+% ------------------------------------------------------------------
+\section{Metriche senza soglia}
+\dove{II-D, eq. 7; tabella III; fig. 4.}
+\textbf{Un esempio per tutto.} Sei finestre, ordinate per score:
+\begin{center}\small\begin{tabular}{lcccccc}\toprule
+Score & 0,9 & 0,6 & 0,5 & 0,4 & 0,3 & 0,2\\ Classe & A & A & N & A & N & N\\\midrule
+$P$ se la soglia è qui & 1 & 1 & 0,67 & 0,75 & 0,60 & 0,50\\
+$R$ (TPR) & 0,33 & 0,67 & 0,67 & 1 & 1 & 1\\
+$FPR$ & 0 & 0 & 0,33 & 0,33 & 0,67 & 1\\
+$F1$ & 0,50 & 0,80 & 0,67 & \textbf{0,86} & 0,75 & 0,67\\\bottomrule
+\end{tabular}\end{center}
+
+\textbf{ROC-AUC.} Area sotto la curva TPR--FPR. Equivale alla probabilità che un'anomala superi una normale. Coppie: $3\times3=9$. Vinte: 0,9 ne vince 3, 0,6 ne vince 3, 0,4 ne vince 2. Totale $8/9=0{,}889$.
+
+\textbf{PR-AUC come average precision.} $AP=\sum_n(R_n-R_{n-1})P_n$: si somma la precision solo dove la recall cresce, cioè a ogni anomalia trovata. $AP=\frac13(1+1+0{,}75)=0{,}917$.
+
+\textbf{Soglia max-F1:} $\tau^\star=0{,}4$.
+
+\begin{tabularx}{\textwidth}{lXX}\toprule
+& ROC-AUC & PR-AUC\\\midrule
+Usa & TPR e FPR & precision e recall\\
+Caso & 0,5 & la prevalenza, qui 0,37\\
+Dipende dalla prevalenza & no: TPR e FPR si calcolano dentro una sola classe & sì: la precision mescola le classi\\
+Guarda soprattutto & tutto l'ordinamento & la testa della classifica, cioè i primi allarmi\\
+Rischio & ottimistica con anomalie rarissime & non confrontabile tra dataset diversi\\\bottomrule
+\end{tabularx}
+
+\textbf{Una AUC sotto 0,5} non è inutile: l'ordinamento è \emph{invertito}. Succede con l'AE non addestrato (0,10): il lento ha score più basso del normale.
+
+% ------------------------------------------------------------------
+\section{I dati: sensori e normalizzazione}
+\dove{III-A e III-C.}
+
+\subsection{Che cosa misurano i canali}
+\begin{itemize}
+\item \textbf{IMU} (Inertial Measurement Unit): accelerometro (accelerazione lineare, gravità inclusa), giroscopio (velocità angolare), e l'orientamento stimato.
+\item \textbf{Quaternione:} quattro numeri $(q_1,q_2,q_3,q_4)$ di norma 1 che descrivono un orientamento nello spazio, senza le singolarità degli angoli di Eulero. Attenzione: $q$ e $-q$ rappresentano la \emph{stessa} rotazione, quindi un salto di segno nel segnale non è un movimento.
+\item \textbf{Grandezze elettriche:} potenza \emph{attiva} $P$ (lavoro utile), \emph{reattiva} $Q$ (scambiata con i campi dei motori), \emph{apparente} $S=\sqrt{P^2+Q^2}$, \emph{fattore di potenza} $P/S$, legato all'angolo di fase. Essendo legate da formule, è naturale che siano correlate oltre 0,99.
+\end{itemize}
+
+\subsection{Correlazione di Spearman}
+È la correlazione di Pearson calcolata sui \emph{ranghi}. Pearson misura relazioni lineari, Spearman qualsiasi relazione monotona. \textbf{Esempio:} $x=(1,2,3,4)$, $y=x^3=(1,8,27,64)$: Pearson $0{,}951$, Spearman $1$. È anche più robusto agli estremi. Limite: una relazione a U dà circa 0 pur essendo fortissima. Si usa $|\rho|$ perché anche una correlazione negativa è ridondanza.
+
+\subsection{Min-max e clipping}
+\[x'=2\,\frac{x-x_{min}}{x_{max}-x_{min}}-1\in[-1,1]\]
+Senza scala, un errore dell'1\% sui giroscopi (range $\pm2000$) varrebbe migliaia di volte un errore dell'1\% sugli accelerometri ($\pm15$), perché nell'MSE gli scarti vanno al quadrato.
+
+\textbf{Clipping:} i valori fuori range si riportano a $\pm1$. La $\tanh$ non potrebbe comunque ricostruirli. \textbf{Alternativa:} standardizzazione $(x-\mu)/\sigma$, meno sensibile a un singolo estremo ma senza limiti garantiti.
+
+% ------------------------------------------------------------------
+\section{Addestramento e regolarizzazione}
+\dove{III-E, III-F, tabella II.}
+\begin{description}[leftmargin=0pt]
+\item[Epoca, batch, passo.] 9324 finestre in batch da 256 danno 37 aggiornamenti per epoca, circa 11\,100 in 300 epoche. Il gradiente su un batch è una stima rumorosa di quello vero.
+\item[Adam.] Tiene una media mobile del gradiente $m$ e del suo quadrato $v$, e aggiorna
+\[m\leftarrow\beta_1m+(1-\beta_1)g,\quad v\leftarrow\beta_2v+(1-\beta_2)g^2,\quad\theta\leftarrow\theta-\eta\,\hat m/(\sqrt{\hat v}+\epsilon)\]
+$\hat m,\hat v$ correggono la partenza da zero. Ogni parametro ha il suo passo effettivo. $\beta_1=0{,}9$ vuol dire memoria di circa 10 passi; $\beta_1=0{,}5$, usato per il discriminatore, di circa 2: in un gioco avversario la direzione giusta cambia in fretta e l'inerzia fa oscillare.
+\item[Weight decay.] Scoraggia i pesi grandi e quindi funzioni troppo irregolari. In \cod{torch.optim.Adam} è un termine L2 sommato al gradiente; il decadimento ``puro'' è in AdamW.
+\item[Gradient clipping.] Se $\|g\|>1$ si usa $g/\|g\|$: stessa direzione, passo limitato. Protegge da batch anomali.
+\item[Overfitting ed early stopping.] Quando l'errore di validation smette di scendere, si torna ai pesi migliori. \emph{Pazienza} 25: epoche di attesa. $\Delta$ minimo $10^{-5}$: circa lo 0,1\% dell'errore finale. Si guarda solo il \emph{normale} di validation, quindi la scelta dell'epoca non usa etichette di anomalia.
+\item[Batch normalisation.] Standardizza le attivazioni con media e varianza del batch, poi le riscala con due parametri imparati. Stabilizza il training. Nel primo blocco del discriminatore si omette, come si usa nelle GAN, per non alterare le statistiche dell'ingresso.
+\end{description}
+
+\subsection{Il training alternato}
+\begin{enumerate}
+\item \textbf{Passo D.} Encoder e decoder congelati; $D$ impara a distinguere meglio.
+\item \textbf{Passo G.} $D$ congelato; il gradiente lo \emph{attraversa} e arriva al decoder e all'encoder: $\frac{\partial\mathcal L_G}{\partial\phi}=\frac{\partial\mathcal L_G}{\partial\Xh}\frac{\partial\Xh}{\partial\phi}$.
+\end{enumerate}
+Alternare serve perché gli obiettivi sono opposti: un unico passo li farebbe annullare a vicenda.
+
+\textbf{Learning rate diversi.} Con $f_D=0{,}1$ il discriminatore si muove dieci volte più piano. L'equilibrio delle velocità è la leva principale per non far vincere un giocatore.
+
+\textbf{Warm-up.} All'inizio le ricostruzioni sono pessime e distinguerle è banale: il segnale avversario sarebbe inutile o dannoso. Per 20 epoche si ottimizza solo la ricostruzione, mentre $D$ già impara.
+
+% ------------------------------------------------------------------
+\section{Selezione degli iperparametri e confronto sperimentale}
+\dove{III-D, IV-A, IV-B.}
+\textbf{Parametri e iperparametri.} I primi si imparano dai dati di training (i pesi), i secondi si fissano prima ($W$, $L$, $\ladv$) e si scelgono in validation.
+
+\textbf{Tre insiemi, tre ruoli.} Training: imparare i pesi. Validation: scegliere. Test: stimare la prestazione finale. Se il test influenza una scelta, diventa una seconda validation.
+
+\textbf{Grid search.} Si provano tutte le combinazioni. Con 3 seed per configurazione: $18\times3=54$ training per l'AE, $12\times3=36$ per l'AAE.
+
+\textbf{Perché più seed.} Inizializzazione e ordine dei batch sono casuali: un singolo risultato può essere fortuna. Si riportano media e deviazione standard campionaria $s=\sqrt{\frac{1}{n-1}\sum(x_i-\bar x)^2}$.
+
+\textbf{L'ottimismo del massimo (\emph{winner's curse}).} Se si scelgono i migliori tra molti risultati rumorosi, il vincitore è in parte bravo e in parte fortunato: il suo punteggio di selezione è sovrastimato. È la spiegazione dello 0,902 dell'AE in griglia, che riaddestrato con 5 seed dà 0,852 in validation.
+
+\textbf{Confronto appaiato.} Si confrontano AE e AAE \emph{con lo stesso seed}. Gli encoder e decoder partono da pesi identici, quindi si elimina parte del rumore comune. Dalla tabella IV gli scarti di ROC-AUC sono
+\[0{,}069;\ 0{,}045;\ 0{,}065;\ 0{,}040;\ 0{,}098\qquad\text{media }0{,}063\]
+tutti positivi. Se i modelli fossero equivalenti, cinque segni positivi su cinque avrebbero probabilità $1/2^5\approx3\%$ (un lato) o $6\%$ (due lati): un indizio, non una prova.
+
+\textbf{Esperimento controllato.} Si cambia una sola cosa. Se cambiassero anche finestra o dimensione, l'effetto sarebbe \emph{confuso} (confounding). È il cuore metodologico del paper.
+
+% ------------------------------------------------------------------
+\section{Concetti nelle analisi e nelle conclusioni}
+\dove{IV-C, IV-D, V.}
+\begin{description}[leftmargin=0pt]
+\item[Scala logaritmica.] Errori tra 0,005 e 0,1: in scala log distanze uguali sono \emph{rapporti} uguali, e si vedono bene sia il picco normale sia quello tardivo.
+\item[Distribuzione bimodale.] Il lento ha due picchi: segno che contiene due popolazioni, parte iniziale e tardiva. La media nasconderebbe il fatto.
+\item[Mediana.] Non risente degli estremi: per questo si scelgono esempi ``di mediana'' per la figura 8, e non casi scelti a mano.
+\item[Correlazione e causa.] L'AAE è migliore \emph{e} le ricostruzioni somigliano di più al normale. Che la seconda cosa causi la prima è un'interpretazione.
+\item[Forecasting.] Si predice $\hat x_{t+1}=f(x_{t-k},\dots,x_t)$ e lo score è l'errore di previsione. Per predire bisogna conoscere il ritmo.
+\item[RNN e LSTM.] Reti con uno stato aggiornato a ogni istante. Le LSTM usano porte per decidere che cosa ricordare e attenuano i gradienti che svaniscono.
+\item[TCN.] Convoluzioni \emph{causali} (guardano solo il passato) e \emph{dilatate} (saltano campioni), con un campo recettivo che cresce in modo esponenziale con gli strati.
+\end{description}
+
+\section{I concetti in dieci righe}
+\begin{enumerate}
+\item L'autoencoder impara la superficie dei dati normali; l'errore è la distanza da essa.
+\item Il bottleneck evita la copia; troppo largo, ricostruisce anche le anomalie.
+\item Le convoluzioni cercano pattern locali con gli stessi pesi in ogni istante.
+\item In una GAN, all'equilibrio ideale, dati generati e veri hanno la stessa distribuzione.
+\item Il nostro discriminatore regolarizza l'uscita, non il latente.
+\item La hinge ignora gli esempi facili e lascia sempre gradiente al generatore.
+\item La spectral normalisation impedisce al discriminatore di cambiare troppo bruscamente.
+\item Finestre vicine sono quasi copie: si separano chunk interi.
+\item ROC-AUC è la probabilità di ordinare bene una coppia; la PR-AUC guarda i primi allarmi.
+\item Un confronto vale se cambia una cosa sola e se si ripete su più seed.
+\end{enumerate}
+\end{document}

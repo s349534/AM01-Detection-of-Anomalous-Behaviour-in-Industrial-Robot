@@ -1,0 +1,480 @@
+\input{comune.tex}
+\newcommand{\frase}[2]{\par\smallskip\textcolor{blu}{``\emph{#1}''}\\#2\par}
+\newtcolorbox{prova}{breakable,colback=black!3,colframe=black!45,boxrule=0pt,leftrule=3pt,arc=0pt,title={Mettiti alla prova},fonttitle=\bfseries\small,coltitle=black!70,colbacktitle=black!3,attach title to upper,after title={\par}}
+\begin{document}
+\titolo{1. Guida approfondita al paper}{Ogni sezione, equazione, tabella e figura: che cosa dice, perché, e dove vi possono attaccare}
+\tableofcontents
+
+\section{Come usare questa guida}
+Tenete il paper aperto accanto: la guida ne segue l'ordine. Per ogni sezione trovate il senso, le frasi importanti spiegate una per una, i punti delicati e un'autoverifica con le risposte.
+\begin{center}\small\begin{tabular}{ll}\toprule
+Riquadro & Significato\\\midrule
+\textcolor{verde}{\textbf{verde}} & frasi da saper dire a voce\\
+\textcolor{rosso}{\textbf{rosso}} & trappole e punti deboli\\
+\textcolor{blu}{\textbf{blu}} & risultati calcolati dopo, che \emph{non} sono nel paper\\
+\textbf{grigio} & domande di autoverifica con risposta breve\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Tre passate.}
+\begin{enumerate}
+\item \textbf{Veloce (30 min):} abstract, introduzione, figure, conclusioni e la sezione \ref{sec:minuto} di questa guida.
+\item \textbf{Lenta (4--5 ore, in due giorni):} un paragrafo del paper, poi la parte corrispondente qui. I concetti teorici sono spiegati da zero nel documento 2.
+\item \textbf{Attiva (2 ore):} chiudete tutto e rispondete ai riquadri grigi, poi spiegate a voce ogni figura.
+\end{enumerate}
+
+% =====================================================================
+\section{Il progetto in un minuto}\label{sec:minuto}
+\begin{dire}
+Un robot KUKA che lavora più lentamente del solito può essere mal configurato o usurato. Abbiamo una registrazione normale e una rallentata, con 85 canali elettrici e inerziali. Addestriamo un autoencoder convoluzionale solo su finestre normali: se ricostruisce male una finestra, la consideriamo anomala. La domanda è una sola: \textbf{aggiungere una componente avversaria migliora il rilevatore, se tutto il resto resta identico?} Per questo AE e AAE condividono architettura, finestra, dati, score e regola di soglia. Su cinque seed l'AAE è sempre migliore: ROC-AUC da 0,813 a 0,876, PR-AUC da 0,809 a 0,852, F1 da 0,693 a 0,739. Il guadagno viene dalla parte iniziale della registrazione lenta, dove il rallentamento è lieve.
+\end{dire}
+Il contributo \textbf{non} è un nuovo modello né un record: è un \emph{confronto controllato}.
+
+\subsection{La struttura dell'argomento}
+Il paper è una catena. Se sapete ricostruirla, sapete rispondere a quasi tutto.
+\begin{enumerate}
+\item Le anomalie sono rare e poco etichettate $\Rightarrow$ si impara solo il normale.
+\item Un AE addestrato sul normale ricostruisce male ciò che è diverso $\Rightarrow$ l'errore è lo score.
+\item L'AE può però generalizzare troppo $\Rightarrow$ serve un regolarizzatore: il discriminatore.
+\item Per sapere se aiuta, deve cambiare \emph{solo} quello $\Rightarrow$ architettura, dati, score e soglia condivisi.
+\item Un risultato può essere fortuna $\Rightarrow$ cinque seed, confronto a parità di seed.
+\item L'AAE vince su tutti $\Rightarrow$ \emph{dove} vince? Solo dove il rallentamento è lieve.
+\item \emph{Perché}? Ipotesi: il decoder è spinto verso uscite normali, quindi il lento si allontana di più.
+\end{enumerate}
+
+% =====================================================================
+\section{Titolo e abstract}
+L'abstract contiene già tutto: problema, domanda, metodo, protocollo, risultato e spiegazione. Imparate a riconoscere ogni pezzo.
+
+\frase{such deviations are subtle and rarely labelled}{Due difficoltà distinte. \emph{Subtle}: i valori restano plausibili. \emph{Rarely labelled}: non si può addestrare un classificatore normale/anomalo.}
+\frase{when every other choice is kept identical}{È il cuore del lavoro. L'unica differenza è il discriminatore, con i suoi iperparametri.}
+\frase{Both are trained on normal windows only, \ldots\ all hyperparameters are selected on validation data}{Il \emph{training} non vede anomalie. La \emph{selezione} sì, perché la validation è etichettata.}
+\frase{normal windows do not become harder to reconstruct}{Un guadagno ottenuto peggiorando il normale sarebbe sospetto. Qui l'errore sul normale resta quasi uguale (0,0086 contro 0,0089 in media).}
+
+\begin{prova}
+\textbf{Qual è la variabile che cambia nell'esperimento?} La presenza del termine avversario.\\
+\textbf{Quali metriche migliorano su ogni seed?} ROC-AUC, PR-AUC e F1. Non la precision, che in media è invariata.
+\end{prova}
+
+% =====================================================================
+\section{Sezione I: Introduzione}
+\subsection{Paragrafo 1: il problema}
+\frase{a slower execution is a different combination and timing of plausible values rather than an outlier on a single channel}{Giustifica due scelte: modello \emph{multivariato} (``combination'') e ingresso a \emph{finestre} (``timing''). Una soglia fissa su un sensore non scatterebbe.}
+\begin{occhio}
+``Plausible values'' non vuol dire che nessuna statistica semplice distingua le classi. Una misura di quanto si muove il robot lo fa molto bene: vedi la sezione \ref{sec:deboli}. All'orale dite che nessun \emph{singolo valore} è fuori range, non che il problema sia irrisolvibile con metodi semplici.
+\end{occhio}
+
+\subsection{Paragrafo 2: l'idea e lo stato dell'arte}
+Presenta l'errore di ricostruzione come score e i due modi di usare l'avversario: sullo \textbf{spazio latente} (Makhzani) o sulle \textbf{ricostruzioni} (GANomaly).
+
+\frase{a different window length, network size, score or threshold can easily account for the whole difference}{È la critica che motiva il progetto. Se un articolo confronta un AE piccolo con un AAE grande, non si sa che cosa abbia prodotto il guadagno.}
+
+\subsection{Paragrafo 3: la domanda di ricerca}
+Notate la formulazione: \emph{does an adversarial component improve a reconstruction-based detector}. Non ``qual è il miglior rilevatore di rallentamenti''. Questo vi protegge: il paper risponde alla domanda che pone.
+
+\begin{prova}
+\textbf{Perché non un classificatore supervisionato?} Servirebbero molte anomalie etichettate e varie; riconoscerebbe bene solo quelle simili alle viste.\\
+\textbf{Quali sono le due famiglie di modelli avversari?} Discriminatore sul latente o sui dati. La nostra è la seconda.
+\end{prova}
+
+% =====================================================================
+\section{Sezione II: Background}
+\subsection{II-A. Rilevazione per ricostruzione (eq. 1, 2, 3)}
+\textbf{La notazione, una volta per tutte.}
+\begin{center}\small\begin{tabular}{lll}\toprule
+Simbolo & Significato & Da noi\\\midrule
+$C,\,W$ & canali, lunghezza della finestra & 85, 64\\
+$\X,\ \Xh$ & finestra e sua ricostruzione & matrici $85\times64$\\
+$\z$ & codice latente & $32\times16$\\
+$E_\theta,\ D_\phi$ & encoder e \emph{decoder}, con i loro pesi & 160\,277 in tutto\\
+$D$ (senza pedice) & \emph{discriminatore} & 53\,473\\
+$e,\ s$ & errore e score & stessa formula, usi diversi\\\bottomrule
+\end{tabular}\end{center}
+\begin{occhio}
+$D_\phi$ è il \textbf{decoder}, $D$ il \textbf{discriminatore}. Alla lavagna scrivete ``Dec'' e ``Dis''.
+\end{occhio}
+
+\textbf{Eq. 1: l'errore di una finestra.} Si fa la differenza elemento per elemento, si eleva al quadrato e si media su $85\cdot64=5440$ valori. La seconda forma, con la norma di Frobenius, è identica, solo più compatta.
+
+\textbf{Eq. 2: la loss.} La media dell'eq. 1 su un batch di $N$ finestre \emph{normali}.
+
+\frase{The same function serves two different purposes}{In training i dati sono fissi e cambiano $\theta,\phi$. In inferenza $\theta^\star,\phi^\star$ sono congelati e si confrontano finestre diverse. È una coerenza utile: il modello è addestrato a rendere piccolo proprio ciò che poi usiamo come score.}
+
+\textbf{Eq. 3: la convoluzione 1D.} In parole: prendi il canale $c$ in un istante vicino a $t$, moltiplicalo per un peso, somma su $k$ istanti e su tutti i canali, aggiungi il bias. Il termine $-\lfloor k/2\rfloor$ centra il filtro su $t$. Il peso non dipende da $t$: è il \emph{weight sharing}.
+
+\frase{a code that is too small cannot represent the normal variability of the data, while one that is too large lets the network approximate the identity}{Il compromesso del bottleneck. Troppo stretto: errore alto per tutti. Troppo largo: errore basso per tutti. In entrambi i casi le classi non si separano.}
+
+\subsection{II-B. Autoencoder avversari (eq. 4, 5)}
+\textbf{Eq. 4: il gioco della GAN.} $D$ massimizza: vuole $D(\mathbf x)$ alto sui dati veri e basso sui generati. $G$ minimizza: vuole che $D(G(\mathbf u))$ sia alto. All'ottimo le due distribuzioni coincidono. Nel paper serve da \emph{contesto}: noi usiamo la forma hinge.
+
+\textbf{Le due famiglie a confronto.}
+\begin{center}\small\begin{tabular}{lll}\toprule
+& Makhzani (2015) & Nostro AAE\\\midrule
+$D$ confronta & codici $\z$ con campioni di $\mathcal N(0,I)$ & finestre $\X$ con ricostruzioni $\Xh$\\
+Fa da generatore & l'encoder & encoder e decoder insieme\\
+Effetto su $\Xh$ & indiretto & diretto\\\bottomrule
+\end{tabular}\end{center}
+
+\frase{Since the discriminator only ever sees normal windows, this acts as a regulariser}{Per $D$ ``vero'' significa ``finestra \emph{normale} vera''. Non ha mai visto un'anomalia: non impara a riconoscere il lento, impara com'è fatto il normale.}
+
+\frase{the adversarial loss is added to, and does not replace, the reconstruction loss}{Da solo, il termine avversario permetterebbe uscite realistiche ma scollegate dall'ingresso. È l'MSE a tenerle legate.}
+
+\frase{its reconstruction is expected to stay close to normal behaviour, so the distance from the input grows}{È un'\textbf{aspettativa}, enunciata nel background e non nei risultati. Va verificata, non data per certa: vedi la sezione \ref{sec:mecc}.}
+
+\textbf{Eq. 5: hinge loss.} Il primo termine penalizza le finestre vere con punteggio sotto $1$, il secondo le ricostruzioni sopra $-1$. Oltre il margine la penalità è zero. \textbf{Spectral normalisation:} divide ogni matrice di pesi per il massimo valore singolare, così $D$ non può cambiare troppo bruscamente.
+
+\begin{occhio}
+Il nome ``adversarial autoencoder'' indica di solito la versione di Makhzani. Se ve lo fanno notare: usiamo il nome in senso ampio, il paper dichiara la differenza e mette la versione sul latente tra i lavori futuri.
+\end{occhio}
+
+\subsection{II-C. Valutare l'anomaly detection su serie temporali}
+Due trappole e due contromisure.
+\begin{itemize}
+\item \textbf{Split casuale:} finestre sovrapposte, quasi identiche, finirebbero in parte nel training e in parte nel test. Contromisura: partizioni separate nel tempo.
+\item \textbf{Point adjustment:} un intero segmento conta come rilevato se un solo istante supera la soglia. Gonfia i risultati. Contromisura: ogni finestra è valutata per sé.
+\end{itemize}
+
+\subsection{II-D. Soglia e metriche (eq. 6, 7)}
+\textbf{Eq. 6} è l'F1, media armonica di precision e recall, massimizzata su $\tau$ in validation. La classe positiva è la finestra \emph{anomala}.
+
+\frase{applied unchanged to the test set}{La soglia è un parametro imparato. Riottimizzarla sul test darebbe un F1 più alto e non onesto.}
+
+\textbf{Ogni modello ha la sua soglia}, e ogni seed pure. Ciò che è condiviso è la \emph{regola}, non il numero.
+
+\textbf{Eq. 7, average precision:} si somma la precision nei punti in cui la recall aumenta, pesata per l'aumento.
+
+\begin{center}\small\begin{tabular}{lll}\toprule
+& ROC-AUC & PR-AUC\\\midrule
+Domanda & in generale ordina bene? & i primi allarmi sono affidabili?\\
+Valore del caso & 0,5 & 0,37 ($560/1512$)\\
+Dipende dalla quota di anomalie & no & sì\\
+Uso nel paper & metrica primaria & metrica primaria e criterio di selezione\\\bottomrule
+\end{tabular}\end{center}
+
+\begin{prova}
+\textbf{Perché lo score non usa etichette ma il protocollo sì?} Lo score è solo l'errore; le etichette servono in validation per iperparametri e soglia.\\
+\textbf{Che cosa vuol dire $D(\Xh)=0{,}2$ nella hinge?} La ricostruzione inganna $D$; il contributo alla loss è $1+0{,}2=1{,}2$.\\
+\textbf{Perché la PR-AUC di un rilevatore casuale è 0,37?} Scegliendo a caso, la precision è la quota di anomalie.
+\end{prova}
+
+% =====================================================================
+\section{Sezione III: Materiali e metodi}
+\subsection{III-A. Il dataset}
+\begin{tabularx}{\textwidth}{lX}\toprule
+Normale & 233\,792 campioni\\
+Lento & 41\,538 campioni, con una colonna in più sempre uguale all'etichetta, rimossa\\
+Canali & $85 = 8$ elettrici $+\;7$ sensori inerziali $\times\,11$ (3 accelerazioni, 3 velocità angolari, 4 componenti del quaternione, 1 temperatura)\\
+\texttt{action} & indice 0--31 del passo di programma, rimosso\\
+Durata mediana di un passo & 100 campioni (normale), 120 (lento, prima parte), 160 (lento, da circa 22\,500)\\\bottomrule
+\end{tabularx}
+
+\frase{an extra column that is constantly equal to the label and was removed}{Lasciarla sarebbe stato il leakage più grave possibile: la risposta tra gli ingressi.}
+
+\frase{the row order is the acquisition order}{Senza timestamp, va dimostrato che le righe sono in ordine temporale: se fossero mescolate, finestre e split non avrebbero senso. La prova è l'autocorrelazione, cioè campioni consecutivi quasi uguali.}
+\begin{occhio}
+\textbf{Imprecisione nel testo.} Il paper dice che l'autocorrelazione a ritardo 1 supera 0,99 sui canali dei quaternioni ed elettrici. Ricalcolata sul normale: per i quaternioni la mediana è 0,999 (minimo 0,959), ma tra gli elettrici solo la \emph{tensione} supera 0,99; gli altri stanno tra 0,89 e 0,95. La conclusione resta valida. Dite ``vicina a 1 per quaternioni e tensione, intorno a 0,9 per gli altri canali elettrici''.
+\end{occhio}
+
+\textbf{Perché togliere \texttt{action}.} È un comando, non una misura. Ricostruirlo consumerebbe capacità. Argomento in più: è un indice \emph{categorico} (il passo 10 non è ``il doppio'' del 5), quindi l'MSE su quel numero non avrebbe significato.
+
+\textbf{Come si sa che cosa vuol dire ``lento''.} La colonna \texttt{action}, esclusa dal modello, serve per l'\emph{analisi}: misurando quanto dura ogni passo si scopre che l'anomalia ha due livelli, $+20\%$ e $+60\%$. È il dato che poi spiega le figure 6 e 7.
+
+\frase{measured in samples, since there are no timestamps}{Precisazione onesta: ``più lento'' significa ``più campioni per passo''. Si assume la stessa frequenza di campionamento nelle due registrazioni.}
+
+\textbf{Perché tutti gli 85 canali.} Le correlazioni di Spearman sono forti: oltre 0,99 tra le grandezze elettriche, fino a 0,96 nello stesso sensore, fino a 0,89 tra sensori diversi; 66 canali su 85 hanno $|\rho|>0{,}5$ con almeno un altro. Il normale è quindi una \emph{relazione tra canali}.
+\begin{occhio}
+Obiezione possibile: ``se sono ridondanti, perché non toglierne?''. Risposta: la ridondanza è utile, perché un'anomalia può rompere proprio la relazione tra due canali. Ammettete però che nel paper non c'è un confronto con sottoinsiemi: è una scelta motivata, non un risultato sperimentale.
+\end{occhio}
+
+\subsection{III-B. Split interleaved e finestre (tabella I)}
+\begin{center}\begin{tikzpicture}[font=\scriptsize]
+\foreach \i/\c/\t in {0/blu/train,1/blu/train,2/verde/val,3/blu/train,4/rosso/test,5/blu/train,6/blu/train}{
+\draw[fill=\c!20] (\i*2,0) rectangle ++(2,.6); \node at (\i*2+.85,.3) {\t};}
+\foreach \i in {1,2,3,4}{\draw[fill=gray!60] (\i*2+1.75,0) rectangle ++(.25,.6);}
+\node[anchor=west] at (0,-.3) {chunk da 1024 campioni; in grigio la guard band di $W$ campioni, solo dove cambia la partizione};
+\end{tikzpicture}\end{center}
+\begin{enumerate}
+\item Ogni registrazione si taglia in chunk da 1024 campioni: 229 normali, 41 lenti. Nel codice la lunghezza è appena ritoccata, circa 1021 e 1013, per non lasciare un pezzo corto in fondo.
+\item I chunk \emph{interi} si assegnano in modo distribuito: 160/35/34 per il normale (train/val/test), 21/20 per il lento (val/test).
+\item Dove cambia la partizione si lasciano vuoti $W=64$ campioni.
+\item Si estraggono le finestre: stride 16 in training, 32 in valutazione.
+\end{enumerate}
+
+\textbf{Rifare la tabella I a mano.} Un chunk di test da 1021 campioni, meno 64 di guard band, ne ha 957 utili. Con stride 32 dà $\lfloor(957-64)/32\rfloor+1=28$ finestre. Con 34 chunk: $34\cdot28=952$, proprio il valore in tabella. Per il lento: $20\cdot28=560$. In validation ce ne sono due in più di $35\cdot28=980$ e di $21\cdot28=588$, per effetto dei bordi.
+
+\textbf{Perché stride diversi.} In training lo stride corto dà più finestre, come una data augmentation temporale. In valutazione ne bastano meno.
+
+\frase{a chronological cut would give validation and test two different kinds of normal and of slow behaviour}{Il normale deriva e il lento cambia a metà. Con un taglio cronologico la soglia sarebbe calibrata sul lento lieve e provata su quello marcato: si misurerebbe il cambio di condizioni e non la qualità del modello.}
+\begin{occhio}
+Due obiezioni probabili.
+\begin{itemize}
+\item \textbf{``Train e test sono comunque vicini.''} Vero: lo split valuta il riconoscimento in condizioni già viste, non la tenuta su un periodo futuro. È un limite da ammettere.
+\item \textbf{``Each evaluation window is scored once'' non vuol dire finestre disgiunte:} con stride $W/2$ due finestre vicine condividono metà dei campioni. Con sole finestre non sovrapposte (756 su 1512) le ROC-AUC cambiano al massimo di 0,003 circa.
+\end{itemize}
+\end{occhio}
+
+\subsection{III-C. Preprocessing}
+\begin{itemize}
+\item \textbf{Min-max in $[-1,1]$ per canale.} Senza, i giroscopi ($\pm2000$) dominerebbero l'MSE sulle accelerazioni ($\pm15$).
+\item \textbf{Scaler calcolato solo sul training.} Minimo e massimo sono informazione: prenderli dal test sarebbe leakage.
+\item \textbf{Clipping.} Meno dello 0,05\% dei valori cade fuori range; la $\tanh$ non potrebbe comunque produrli.
+\end{itemize}
+\begin{occhio}
+``Il clipping non cancella le anomalie?'' Potrebbe, se stessero nei valori estremi. Qui riguarda pochissimi valori, e l'anomalia sta nel ritmo. Per altri guasti, come un picco di corrente, andrebbe ripensato.
+\end{occhio}
+
+\subsection{III-D. Protocollo di validazione (tabella II)}
+\begin{center}\begin{tikzpicture}[font=\small,b/.style={draw,rounded corners=2pt,align=center,inner sep=4pt},>=Stealth]
+\node[b,fill=blu!10] (a) {Stadio 1: griglia AE\\$W$, $L$, filtri};
+\node[b,fill=rosso!10,right=1.5cm of a] (c) {Stadio 2: griglia AAE\\$\ladv$, $f_D$, $E_w$ (12 config.)};
+\node[b,fill=verde!10,right=1cm of c] (d) {Training finale\\5 seed, poi test};
+\draw[->] (a)--node[above,font=\scriptsize]{eredita}(c);\draw[->] (c)--(d);
+\end{tikzpicture}\end{center}
+Ogni configurazione si addestra con 3 seed; vince la PR-AUC media di validation, a parità la deviazione standard più bassa, poi la ROC-AUC.
+
+\textbf{Leggere la tabella II.} Tre blocchi: cercati sull'AE e condivisi; fissi per entrambi; solo AAE. ``Fixed'' vuol dire \emph{non cercati}: learning rate, batch e kernel sono valori consueti, non ottimizzati.
+\begin{dire}
+L'architettura è stata scelta per l'AE, non per l'AAE: se c'è un vantaggio di selezione sull'architettura, è a favore dell'AE.
+\end{dire}
+\begin{occhio}
+\begin{itemize}
+\item L'AAE ha avuto \textbf{12 configurazioni in più}. È inevitabile, perché l'AE non ha quegli iperparametri, ma va ammesso.
+\item \textbf{$W=128$} compare nello spazio di ricerca ma non nella figura 2: è stata provata solo con i filtri 64-32-16, in una griglia precedente. La ricerca completa riguarda $W=32$ e $64$: $2\times3\times3=18$ configurazioni, 54 training.
+\item $\ladv=0{,}0003$, $L=32$ e i filtri 128-64-32 sono al \textbf{bordo} della griglia: un peso ancora più piccolo, o una rete più larga, potrebbe andare meglio.
+\end{itemize}
+\end{occhio}
+
+\subsection{III-E. Autoencoder (figura 1)}
+\begin{center}\small\begin{tabular}{llr}\toprule
+Strato & Uscita & Parametri\\\midrule
+Conv1d $85\to128$, $k=5$, ReLU, MaxPool 2 & $128\times32$ & 54\,528\\
+Conv1d $128\to64$, $k=3$, ReLU, MaxPool 2 & $64\times16$ & 24\,640\\
+Conv1d $64\to32$, $k=3$, ReLU & $32\times16$ & 6\,176\\
+Conv1d $32\to32$, $k=1$ (proiezione a $L$) & $32\times16$ & 1\,056\\\midrule
+ConvT $32\to64$, $k=4$, stride 2, ReLU & $64\times32$ & 8\,256\\
+ConvT $64\to128$, $k=4$, stride 2, ReLU & $128\times64$ & 32\,896\\
+Conv1d $128\to85$, $k=3$, $\tanh$ & $85\times64$ & 32\,725\\\midrule
+Totale && \textbf{160\,277}\\\bottomrule
+\end{tabular}\end{center}
+Parametri di una Conv1d: $C_{in}\cdot C_{out}\cdot k + C_{out}$. Esempio: $85\cdot128\cdot5+128=54\,528$.
+
+\textbf{Figura 1.} Frecce nere: il percorso comune ai due modelli, con lo score calcolato da $\X$ e $\Xh$. Frecce rosse: solo AAE e solo in training. In inferenza la parte rossa sparisce e i due modelli hanno forma identica: cambiano solo i \emph{valori} dei pesi.
+
+\frase{a latent map that keeps a (coarser) time axis}{Il codice è una mappa $32\times16$, non un vettore. Ogni colonna riassume 20 campioni. La compressione è di $5440/512\approx10{,}6$ volte.}
+
+\frase{No anomaly label is used for this choice}{L'early stopping guarda solo l'errore sul normale di validation. Le anomalie entrano dopo, per configurazione e soglia.}
+
+\frase{In most final runs the loss was still slowly improving}{Ammissione di trasparenza: i modelli non erano del tutto a convergenza. Vale per entrambi e il limite di 300 epoche è uguale. Che cosa accadrebbe con più epoche non è stato misurato.}
+
+\subsection{III-F. AAE (eq. 8)}
+\textbf{Il discriminatore} (53\,473 parametri): tre blocchi convoluzionali che accorciano $64\to32\to16\to8$, poi uno strato lineare da $128\cdot8=1024$ valori a un solo numero. Il conto: $10\,912+8\,384+33\,152+1\,025$.
+
+\textbf{Un batch, passo per passo.}
+\begin{enumerate}
+\item \textbf{Passo D.} Si calcola $\Xh$ \emph{senza gradiente}: l'autoencoder non deve cambiare. Si aggiorna $D$ con la hinge, perché dia punteggi alti a $\X$ e bassi a $\Xh$.
+\item \textbf{Passo G.} $D$ è fermo. Si aggiornano encoder e decoder con
+\[\mathcal L_G=\underbrace{\lambda_{rec}\mathcal L_{rec}}_{\text{assomiglia all'ingresso}}-\underbrace{\ladv\,\tfrac1N\textstyle\sum_iD(\Xh_i)}_{\text{sembra vera a }D}\]
+\end{enumerate}
+\textbf{Il segno meno.} Minimizzare $-D(\Xh)$ significa \emph{alzare} $D(\Xh)$, cioè convincere $D$.
+
+\textbf{Perché $\ladv$ è così piccolo.} A fine training $D(\Xh)$ vale circa $-1{,}3$ e l'MSE circa $0{,}01$. Con $\ladv=0{,}0003$ il termine avversario vale circa $0{,}0004$, il $4\%$ della ricostruzione. Con $0{,}003$, a parità di punteggio, sarebbe il $40\%$: si capisce perché prende il sopravvento. È un confronto tra valori; a guidare l'aggiornamento sono i gradienti, che non abbiamo misurato.
+
+\textbf{Tre stabilizzatori.} (1) Hinge e spectral normalisation; (2) $D$ dieci volte più lento, $f_D=0{,}1$; (3) warm-up di 20 epoche con $\ladv=0$, mentre $D$ già impara.
+
+\frase{Early stopping \ldots\ starts after the warm-up, so the restored weights are always adversarially trained}{Altrimenti si potrebbero recuperare pesi del warm-up, cioè un semplice AE chiamato AAE.}
+
+\begin{prova}
+\textbf{Dimensioni lungo l'encoder?} $85\times64\to128\times32\to64\times16\to32\times16$.\\
+\textbf{Chi si aggiorna nel passo G?} Encoder e decoder; $D$ è fisso ma il gradiente lo attraversa.\\
+\textbf{Cinque barriere contro il leakage?} Chunk interi; guard band; scaler sul solo training; colonna etichetta rimossa; iperparametri e soglia scelti in validation.\\
+\textbf{Quanti passi per epoca?} $9324/256=36{,}4$, quindi 37: l'ultimo batch è incompleto.
+\end{prova}
+
+% =====================================================================
+\section{Sezione IV: Risultati}
+\subsection{IV-A. Scelta degli iperparametri}
+\textbf{Figura 2, griglia AE} (PR-AUC media di validation su 3 seed):
+\begin{center}\small\begin{tabular}{lcccccc}\toprule
+& \multicolumn{3}{c}{$W=32$} & \multicolumn{3}{c}{$W=64$}\\
+Filtri & $L=8$ & 16 & 32 & $L=8$ & 16 & 32\\\midrule
+128-64-32 & 0,843 & 0,882 & 0,860 & 0,877 & 0,874 & \textbf{0,902}\\
+64-32-16 & 0,799 & 0,809 & 0,803 & 0,812 & 0,793 & 0,771\\
+32-16-8 & 0,763 & 0,733 & 0,768 & 0,763 & 0,725 & 0,736\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Come leggerla.} Le tre curve non si incrociano: la larghezza conta più di tutto. Lungo l'asse $L$ salgono e scendono senza regola: l'effetto di $L$ è dell'ordine del rumore tra seed (deviazioni fino a 0,07). ``By 0.04--0.13'' è il distacco della rete larga dalla seconda.
+
+\textbf{Figura 3, griglia AAE:}
+\begin{center}\small\begin{tabular}{lcccc}\toprule
+& \multicolumn{2}{c}{$f_D=0{,}1$} & \multicolumn{2}{c}{$f_D=0{,}5$}\\
+$\ladv$ & senza warm-up & con & senza & con\\\midrule
+0,0003 & 0,898 & \textbf{0,903} & 0,883 & 0,853\\
+0,001 & 0,872 & 0,861 & 0,857 & 0,857\\
+0,003 & 0,779 & 0,787 & 0,720 & 0,754\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Come leggerla.} Con $0{,}003$ tutto peggiora nettamente: domina $\ladv$. A parità del resto $f_D=0{,}1$ batte $0{,}5$ sei volte su sei.
+\begin{occhio}
+\begin{itemize}
+\item \textbf{Il warm-up non aiuta in modo sistematico.} Con $f_D=0{,}1$ migliora in due casi su tre; con $f_D=0{,}5$ e $\ladv=0{,}0003$ peggiora di 0,03. È stato scelto perché lo usa la combinazione vincente, con un margine di 0,005, ben sotto il rumore.
+\item \textbf{La domanda più insidiosa:} in validation AE e AAE sono pari (0,902 e 0,903). Perché allora l'AAE vince sul test? Lo 0,902 dell'AE è il massimo di una griglia e contiene un seed fortunato (0,858, 0,953, 0,893). Riaddestrando con 5 seed, l'AAE è avanti su tutti anche in validation: 0,879 contro 0,852 in media. Dettagli in D41 del documento 4.
+\end{itemize}
+\end{occhio}
+
+\subsection{IV-B. AE contro AAE sul test (tabelle III e IV, figura 4)}
+\begin{center}\small\begin{tabular}{lccccc}\toprule
+& ROC-AUC & PR-AUC & Precision & Recall & F1\\\midrule
+AE & $0{,}813\pm0{,}047$ & $0{,}809\pm0{,}037$ & $0{,}712\pm0{,}078$ & $0{,}679\pm0{,}059$ & $0{,}693\pm0{,}051$\\
+AAE & $0{,}876\pm0{,}029$ & $0{,}852\pm0{,}028$ & $0{,}715\pm0{,}054$ & $0{,}767\pm0{,}032$ & $0{,}739\pm0{,}035$\\\midrule
+Differenza & $+0{,}063$ & $+0{,}043$ & $+0{,}003$ & $+0{,}088$ & $+0{,}046$\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Tre messaggi della tabella III.} (1) L'AAE ordina meglio. (2) Alla soglia scelta trova quasi 9 anomalie su 100 in più, a parità di precision. (3) È più stabile: ogni deviazione standard diminuisce.
+
+\textbf{La tabella IV} è la prova più forte, perché confronta \emph{a parità di seed}.
+\begin{center}\small\begin{tabular}{lccccc|c}\toprule
+Guadagno AAE, seed & 42 & 123 & 7 & 5 & 17 & media\\\midrule
+ROC-AUC & 0,069 & 0,045 & 0,065 & 0,040 & 0,098 & 0,063\\
+PR-AUC & 0,036 & 0,018 & 0,054 & 0,037 & 0,069 & 0,043\\
+F1 & 0,018 & 0,003 & 0,082 & 0,039 & 0,090 & 0,046\\\bottomrule
+\end{tabular}\end{center}
+\begin{occhio}
+\begin{itemize}
+\item Sull'F1 il seed 123 è in pratica un \textbf{pareggio} ($+0{,}003$). Il vantaggio solido è sulle AUC.
+\item \textbf{Imprecisione:} il testo dice che il seed 7 è ``the best of the five for both models''. È vero per la ROC-AUC. Per l'AE, PR-AUC (0,841 contro 0,834) e F1 (0,744 contro 0,704) sono migliori con il seed 123. Dite ``il migliore per ROC-AUC''.
+\item Cinque seed misurano la variabilità del \emph{training}, non quella dei dati: le registrazioni sono sempre le stesse due.
+\end{itemize}
+\end{occhio}
+
+\textbf{Figura 4, le curve del seed 7.}
+\begin{itemize}
+\item \textbf{ROC (sinistra):} entrambe salgono in verticale fino a TPR $0{,}45$ con zero falsi positivi. Sono le 252 finestre tardive su 560. Poi la curva rossa (AAE) resta sopra.
+\item \textbf{Precision-recall (destra):} precision 1 fino a recall $0{,}45$, poi le curve si separano.
+\end{itemize}
+\begin{center}\small\begin{tabular}{lcccccc}\toprule
+Recall & 0,45 & 0,5 & 0,6 & 0,7 & 0,8 & 0,9\\\midrule
+Precision AE & 1 & 0,96 & 0,87 & 0,70 & 0,60 & 0,50\\
+Precision AAE & 1 & 0,95 & 0,91 & 0,85 & 0,78 & 0,64\\\bottomrule
+\end{tabular}\end{center}
+In parole: se si vuole trovare il 70\% delle anomalie, su 100 allarmi l'AE ne sbaglia 30, l'AAE 15.
+
+\subsection{IV-C. Dinamica del training (figura 5)}
+\textbf{Sinistra.} Errore di validation sul normale, in scala logaritmica. Durante il warm-up le curve quasi coincidono: stessi pesi iniziali e stessa loss. Poi scendono insieme. Per questo seed l'AAE arriva un po' più in basso (0,0096 contro 0,0107); in media sui 5 seed è l'AE a essere appena migliore (0,0086 contro 0,0089).
+
+\textbf{Destra.} Il termine $-\overline{D(\Xh)}$. Più è basso, più le ricostruzioni sembrano vere. Scende in media da 1,75 a 1,31: $D$ le riconosce ancora, ma con meno margine.
+\begin{occhio}
+``Non si avvicina a zero: il gioco avversario è fallito?'' No. L'equilibrio di una GAN non è l'obiettivo: il termine avversario è un regolarizzatore debole, e conta che dia un gradiente utile. Con $\ladv=0{,}0003$ il generatore ha poca spinta a ingannare davvero $D$.
+\end{occhio}
+
+\subsection{IV-D. Da dove viene il guadagno (figure 6, 7, 8)}
+\begin{center}\includegraphics[width=.82\textwidth]{../../paper/figures/scores_seed7.png}\\{\small Figura 6 del paper (seed 7)}\end{center}
+\textbf{Figura 6.} Asse orizzontale: score, in scala log. Blu: normale, un solo picco. Rosso: lento, \emph{due} gruppi. Quello isolato a destra è facile da rilevare; l'altro si sovrappone al blu, ed è lì che si sbaglia. Il rosso a sinistra della soglia sono le anomalie mancate, il blu a destra i falsi allarmi. Nel pannello AAE il picco blu è più a sinistra e più rosso supera la soglia.
+
+\textbf{Figura 7.} Gli stessi score del lento, in ordine di posizione nella registrazione. Dal campione 22\,528 tutti i punti stanno sopra la linea punteggiata (il massimo score normale, 0,042): separazione perfetta. Prima, i punti stanno a cavallo delle soglie.
+\begin{center}\small\begin{tabular}{lccc}\toprule
+Seed 7, finestre lente sopra soglia & AE & AAE & Totale\\\midrule
+Parte iniziale & 158 (51\%) & 186 (60\%) & 308\\
+Parte tardiva & 252 (100\%) & 252 (100\%) & 252\\\midrule
+Recall complessiva & $410/560=0{,}73$ & $438/560=0{,}78$ & 560\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Un conto che convince.} La ROC-AUC è la media, sulle finestre lente, della quota di normali superata. Quindi, con 308 finestre iniziali e 252 tardive:
+\[\text{AUC}=\tfrac{308}{560}\,\text{AUC}_{\text{iniziale}}+\tfrac{252}{560}\cdot1\]
+Per il seed 7: AE $0{,}55\cdot0{,}726+0{,}45=0{,}849$; AAE $0{,}55\cdot0{,}843+0{,}45=0{,}914$. Sono i valori della tabella IV: la differenza sta tutta nella parte iniziale.
+
+\textbf{Perché 22\,528?} È $22\times1024$, vicino al punto in cui i passi si allungano (circa 22\,500). È fissato guardando la registrazione, solo per l'analisi: non entra in training, selezione o soglia.
+
+\begin{center}\includegraphics[width=.6\textwidth]{../../paper/figures/reconstructions_seed7.png}\\{\small Figura 8 del paper (seed 7)}\end{center}
+\textbf{Figura 8.} Sopra una finestra normale, sotto una lenta; in colonna tre componenti di quaternioni. Nero: ingresso. Sul lento le uscite sono plausibili ma mancano livello e tempi. Le finestre sono quelle di errore \emph{mediano} per l'AE: un criterio dichiarato, non esempi scelti a occhio.
+\begin{occhio}
+\textbf{La figura 8 può essere usata contro di voi.} Sulla finestra lenta l'AAE ha errore \emph{più basso} dell'AE (0,0219 contro 0,0329), il contrario di ``l'AAE ricostruisce peggio il lento''. Inoltre, sulla finestra normale, in due dei tre canali mostrati la linea rossa segue l'ingresso peggio della blu, anche se su tutti gli 85 canali l'AAE ha errore minore (0,0094 contro 0,0108). Risposta: è \emph{un} esempio, su tre canali e un seed; mostra che entrambi superano la soglia, non che l'AAE sia migliore. Il confronto si fa sulle distribuzioni e sui cinque seed.
+\end{occhio}
+
+\subsection{IV-E. Discussione: il meccanismo}\label{sec:mecc}
+La catena proposta:
+\begin{enumerate}
+\item l'AE impara molti pattern locali, presenti anche nel lento lieve, e quindi lo ricostruisce quasi bene;
+\item il discriminatore conosce solo il normale e spinge il decoder verso uscite normali;
+\item per un ingresso normale non costa quasi nulla;
+\item per un ingresso lento la ricostruzione si allontana dall'ingresso;
+\item la distanza tra le classi aumenta.
+\end{enumerate}
+\frase{the gain can be attributed to the adversarial term}{Affermazione \emph{causale}, giustificata dal disegno dell'esperimento: è l'unica cosa che cambia.}
+\frase{A plausible interpretation is the following}{Il \emph{perché}, invece, è un'ipotesi. Tenete separate le due cose.}
+
+\begin{fuori}
+Errori mediani per ogni seed, in millesimi (dal file \cod{paper/data/segments.dat}):
+\begin{center}\small\begin{tabular}{lccccc}\toprule
+Seed & 42 & 123 & 7 & 5 & 17\\\midrule
+Normale, AE $\to$ AAE & $8{,}4\to8{,}0$ & $7{,}7\to8{,}9$ & $10{,}8\to9{,}3$ & $9{,}0\to8{,}3$ & $7{,}7\to8{,}7$\\
+Lento iniziale, AE $\to$ AAE & $9{,}4\to10{,}3$ & $10{,}2\to12{,}4$ & $13{,}8\to13{,}7$ & $11{,}3\to12{,}1$ & $7{,}8\to11{,}0$\\\midrule
+Rapporto lento/normale, AE & 1,12 & 1,31 & 1,29 & 1,25 & 1,02\\
+Rapporto lento/normale, AAE & 1,29 & 1,39 & 1,48 & 1,45 & 1,26\\\bottomrule
+\end{tabular}\end{center}
+\begin{itemize}
+\item Il \textbf{rapporto} cresce su tutti e cinque i seed: è la prova più diretta che le classi si allontanano.
+\item L'errore sul \textbf{lento iniziale} cresce su quattro seed su cinque, come previsto dal meccanismo.
+\item L'eccezione è proprio il \textbf{seed 7}, quello delle figure: lì il lento resta uguale ed è il normale a essere ricostruito meglio. Il paper lo dice con ``on this seed''. Se vi chiedono perché la figura 7 non mostra errori più alti per l'AAE, la risposta è questa.
+\end{itemize}
+\end{fuori}
+
+\frase{an error averaged over 85 channels and 64 time steps leaves little margin}{La media diluisce: se pochi canali cambiano poco, lo score quasi non si muove. Suggerisce uno sviluppo: pesare i canali o usare il massimo.}
+
+\begin{prova}
+\textbf{Perché la recall sale e la precision no?} Più finestre lente superano la soglia; i falsi allarmi crescono in proporzione simile, quindi il rapporto resta uguale.\\
+\textbf{Perché la ROC parte in verticale?} Il 45\% delle lente ha score superiore a ogni normale.\\
+\textbf{Che cosa è misurato e che cosa ipotizzato?} Misurato: il guadagno e dove sta. Ipotizzato: il meccanismo.\\
+\textbf{Da TP 438, FN 122, FP 117?} $P=438/555=0{,}789$; $R=438/560=0{,}782$; $F1=0{,}786$ (AAE, seed 7).
+\end{prova}
+
+% =====================================================================
+\section{Sezione V: Conclusioni e lavori futuri}
+\textbf{Risposta alla domanda:} sì, un termine avversario \emph{debole} sulle ricostruzioni migliora il rilevatore su ogni seed, in queste condizioni. Restano difficili le finestre iniziali.
+\begin{enumerate}
+\item \textbf{Forecasting.} Prevedere i campioni successivi richiede di conoscere il \emph{ritmo}. Un robot più lento arriva in ritardo rispetto alla previsione, quindi l'errore dovrebbe crescere. Contro: se il segnale è quasi fermo prevederlo è facile, lo stesso problema della ricostruzione.
+\item \textbf{AAE sul latente}, e combinazione dei due discriminatori. Completerebbe il confronto tra le due famiglie del background.
+\end{enumerate}
+\begin{dire}
+La conclusione vale per questo robot, questo programma e questo tipo di anomalia. Non affermiamo che un AAE batta sempre un AE.
+\end{dire}
+
+% =====================================================================
+\section{La bibliografia: che cosa sapere di ogni riferimento}
+\begin{tabularx}{\textwidth}{p{3.9cm}X}\toprule
+Sakurada e Yairi, 2014 & Autoencoder per anomaly detection, a confronto con la PCA. Fonte dell'errore di ricostruzione come score.\\
+Goodfellow et al., 2014 & Le GAN: il gioco minimax dell'eq. 4.\\
+Makhzani et al., 2015 & L'AAE originale, con discriminatore sul latente e un prior.\\
+Akcay et al., 2018 & GANomaly: anomaly detection su immagini con addestramento avversario. Rete encoder-decoder-encoder; il suo score confronta i codici latenti, il nostro i segnali.\\
+Lim e Ye, 2017 & Geometric GAN: la hinge loss avversaria.\\
+Miyato et al., 2018 & Spectral normalisation del discriminatore.\\
+Kim et al., 2022 & Critica al point adjustment. È il riferimento indicato nella traccia: leggetelo.\\
+Saito e Rehmsmeier, 2015 & La curva precision-recall è più informativa della ROC con classi sbilanciate.\\\bottomrule
+\end{tabularx}
+
+% =====================================================================
+\section{I punti deboli, da conoscere prima che li trovino loro}\label{sec:deboli}
+\begin{enumerate}
+\item \textbf{Nessuna baseline semplice nel paper.} Kim et al. raccomandano almeno un modello non addestrato.
+\item \textbf{Una sola registrazione anomala e un solo robot.} I seed non misurano la variabilità dei dati.
+\item \textbf{Un solo tipo di anomalia}, lo stesso in validation e test: iperparametri e soglia sono scelti su quel tipo.
+\item \textbf{Il meccanismo è interpretato, non dimostrato.}
+\item \textbf{Iperparametri al bordo della griglia} ($\ladv$, $L$ e larghezza).
+\item \textbf{Il test è stato guardato più volte durante lo sviluppo}, anche se mai usato per scegliere dentro una griglia (D45 del documento 4).
+\item \textbf{Due frasi imprecise:} autocorrelazione dei canali elettrici e ``best of the five''.
+\end{enumerate}
+
+\begin{fuori}
+Baseline semplici sullo stesso test (script \cod{study/orale/baseline_extra.py}, $W=64$):
+\begin{center}\small\begin{tabular}{lccc}\toprule
+Score & ROC-AUC & PR-AUC & ROC-AUC parte iniziale\\\midrule
+AE non addestrato, media 5 seed & 0,101 & 0,222 & 0,144\\
+Norma dell'ingresso, $\overline{x^2}$ & 0,092 & 0,220 & 0,138\\
+PCA a 32 componenti, errore di ricostruzione & 0,514 & 0,468 & 0,260\\
+\textbf{AE (paper)} & 0,813 & 0,809 & 0,660\\
+\textbf{AAE (paper)} & 0,876 & 0,852 & 0,774\\
+Poco movimento, $-\overline{(x_t-x_{t-1})^2}$ & \textbf{0,971} & \textbf{0,899} & \textbf{0,956}\\
+Idem, solo giroscopi & \textbf{0,983} & \textbf{0,919} & \textbf{0,976}\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Che cosa significa.} Un robot lento si muove meno da un campione all'altro, e misurarlo direttamente basta quasi da solo. È scomodo ma spiegabile:
+\begin{itemize}
+\item quello score \emph{sa già} che l'anomalia è un rallentamento e ne fissa il segno. Non segnalerebbe un robot più veloce o con vibrazioni. L'errore di ricostruzione non fa questa ipotesi;
+\item spiega perché la parte iniziale è difficile: segnali più deboli sono \emph{più facili} da ricostruire. Lì l'errore su accelerometri e giroscopi è più \emph{basso} che nel normale, e il segnale utile viene da quaternioni e canali elettrici;
+\item non invalida la domanda del progetto, che è AE contro AAE a parità di tutto.
+\end{itemize}
+Se chiedono ``avete provato qualcosa di semplice?'': nel paper no; a posteriori sì, e per questo specifico rallentamento funziona meglio.
+\end{fuori}
+\end{document}

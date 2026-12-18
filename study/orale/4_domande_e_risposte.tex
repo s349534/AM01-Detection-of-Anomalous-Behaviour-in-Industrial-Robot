@@ -1,0 +1,262 @@
+\input{comune.tex}
+\begin{document}
+\titolo{4. Domande e risposte}{Le domande probabili, con la risposta da dare a voce}
+\tableofcontents
+\textbf{Come usarlo.} Coprite la risposta, parlate ad alta voce per 30--60 secondi, poi confrontate. Prima la risposta diretta, poi il motivo, poi un numero. Le domande con $\bigstar$ sono le più probabili o le più insidiose.
+
+\section{Panoramica}
+\dom{$\bigstar$ Raccontateci il progetto in un minuto.}
+Rileviamo quando un robot KUKA esegue il suo compito più lentamente del normale. Addestriamo un autoencoder convoluzionale su finestre normali e usiamo l'errore di ricostruzione come score. Chiediamo se aggiungere un discriminatore sulle ricostruzioni migliora il rilevamento, a parità di tutto il resto. Su 5 seed la ROC-AUC passa da 0,813 a 0,876 e l'AAE vince sempre. Il guadagno è tutto nella parte con rallentamento lieve.
+
+\dom{Qual è il vostro contributo?}
+Un confronto controllato: stessa architettura, finestra, dati, score, soglia e seed. Se i modelli differissero anche per la finestra o per la dimensione, non sapremmo a che cosa attribuire la differenza.
+
+\dom{Perché è un problema difficile?}
+Le etichette sono poche, l'anomalia non esce dal range dei sensori e, nella parte iniziale, ogni passo dura solo il 20\% in più (120 campioni invece di 100). Inoltre segnali più deboli sono più facili da ricostruire, il che gioca contro l'idea stessa di errore di ricostruzione.
+
+\dom{A che cosa serve in pratica?}
+Manutenzione predittiva: un allarme precoce su errori di configurazione o usura, usando sensori già presenti.
+
+\dom{Perché il metodo è ``semi-supervised''?}
+Il training vede solo finestre normali. Le etichette servono in validation per iperparametri e soglia. Il calcolo dello score non usa etichette.
+
+\section{Dati e preprocessing}
+\dom{Da dove vengono gli 85 canali?}
+8 grandezze elettriche più 7 sensori inerziali con 11 canali ciascuno: 3 accelerazioni, 3 velocità angolari, 4 componenti del quaternione e la temperatura.
+
+\dom{$\bigstar$ Perché avete tolto \texttt{action}? Non è informativa?}
+Lo è: la durata dei passi distinguerebbe bene le due registrazioni. Ma è un comando del programma, non una misura fisica. Includerla avrebbe costretto il modello a ricostruire un'etichetta categorica, togliendo capacità ai segnali. Volevamo un rilevatore basato solo sui sensori. La usiamo per \emph{capire} i dati, non come ingresso.
+
+\dom{Come sapete che l'anomalia è un rallentamento?}
+Dalla durata mediana dei passi: 100 campioni nel normale, 120 nella prima parte del lento, 160 dopo circa 22\,500. È misurata in campioni perché non ci sono timestamp; assumiamo quindi la stessa frequenza di campionamento.
+
+\dom{Perché min-max e non standardizzazione?}
+Dà un intervallo limitato, $[-1,1]$, uguale all'uscita della $\tanh$. Lo svantaggio è la sensibilità agli estremi. La standardizzazione era un'alternativa valida, con uscita lineare; non l'abbiamo confrontata.
+
+\dom{Il clipping non nasconde proprio le anomalie?}
+Può attenuarle, ma tocca pochissimi valori: meno dello 0,05\%. È applicato allo stesso modo ai due modelli, quindi non altera il confronto.
+
+\dom{Perché non avete fatto feature selection o PCA?}
+Il normale sta nelle relazioni tra canali: 66 su 85 hanno $|\rho|>0{,}5$ con un altro. La riduzione di dimensionalità la fa l'encoder, in modo non lineare e tenendo conto del tempo. Scegliere le feature con le etichette avrebbe inoltre adattato il rilevatore a questo specifico tipo di anomalia.
+
+\dom{Ci sono canali inutili?}
+Quattro temperature (sensori 2, 5, 6, 7) sono quasi costanti. Danno errore praticamente nullo e non influenzano lo score, se non perché la media divide per 85.
+
+\dom{Perché 1024 campioni per chunk?}
+È un compromesso: abbastanza lungo da contenere molte finestre (con $W=64$ la guard band costa poco) e circa dieci passi di programma; abbastanza corto da distribuire ogni partizione su tutta la registrazione (229 chunk normali, 41 lenti). Non è stato ottimizzato.
+
+\dom{$\bigstar$ Come avete evitato il leakage?}
+Cinque misure: chunk interi per partizione con guard band di $W$ campioni e controllo automatico; scaler calcolato solo sul training; etichetta rimossa; iperparametri scelti in validation; soglia scelta in validation.
+
+\dom{Con lo split interleaved, train e test non sono comunque molto vicini nel tempo?}
+Sì, è il prezzo da pagare: il test è nella \emph{stessa sessione} del training. Stimiamo la generalizzazione dentro quella sessione, non su un altro giorno o robot. Il taglio cronologico sarebbe più severo, ma qui le registrazioni cambiano nel tempo, e validation e test conterrebbero tipi diversi di normale e di lento: la soglia non sarebbe trasferibile.
+
+\dom{Le finestre di test sono indipendenti?}
+No: stride $W/2$, quindi le vicine condividono metà dei campioni. Con le sole finestre non sovrapposte le ROC-AUC cambiano al massimo di circa 0,003.
+
+\dom{Perché stride diversi in training e valutazione?}
+$W/4$ in training dà più esempi e fa da leggera augmentation; $W/2$ in valutazione riduce la ridondanza.
+
+\section{Modello AE}
+\dom{$\bigstar$ Perché l'errore di ricostruzione segnala anomalie?}
+Il modello ottimizza solo finestre normali e il bottleneck non gli permette di copiare qualsiasi cosa. Su ingressi diversi l'errore \emph{dovrebbe} crescere. Non è garantito: se generalizza troppo, o se l'anomalia è più semplice del normale, l'errore può restare basso.
+
+\dom{Descrivete l'architettura.}
+Tre convoluzioni con 128, 64 e 32 filtri (kernel 5, 3, 3) e due max-pooling; poi una $1\times1$ a 32 canali latenti. Da $85\times64$ a $32\times16$. Il decoder usa due convoluzioni trasposte e una convoluzione finale con $\tanh$. 160\,277 parametri.
+
+\dom{Perché il latente conserva l'asse del tempo?}
+Lo scopo è ricostruire una sequenza: ogni istante latente riassume circa 20 campioni. Uno strato denso avrebbe molti più parametri e dipenderebbe dalla lunghezza della finestra.
+
+\dom{$L=32$ è davvero un bottleneck?}
+Sì: 512 valori contro 5440, circa 10,6 volte meno. È un vincolo moderato, scelto in validation.
+
+\dom{Una rete più larga non rischia di ricostruire anche le anomalie?}
+È il rischio teorico. In validation però la più larga è stata la migliore in tutti i confronti. Non abbiamo provato reti ancora più larghe, per cui l'ottimo potrebbe stare oltre il bordo della griglia.
+
+\dom{Perché $W=64$, se un passo dura 100 campioni?}
+È stata scelta in validation. Una finestra copre circa due terzi di un passo: vede l'andamento locale, non la durata intera. Forse è anche per questo che il rallentamento lieve è difficile.
+
+\dom{Quante configurazioni avete provato per l'AE?}
+Una griglia completa di 18: $W\in\{32,64\}$, $L\in\{8,16,32\}$, tre larghezze. $W=128$ era stata provata in una griglia precedente, solo con i filtri 64-32-16, con risultati tra i peggiori. Se chiedono, ditelo: la tabella II elenca $\{32,64,128\}$ senza questo dettaglio, mentre la figura 2 mostra solo 32 e 64.
+
+\dom{Perché MSE e non MAE?}
+L'MSE pesa di più gli errori grandi, utile se l'anomalia si concentra su pochi canali o istanti. Corrisponde a massima verosimiglianza con rumore gaussiano. La MAE è più robusta agli estremi. Conta soprattutto che loss e score coincidano e siano uguali per i due modelli.
+
+\dom{I modelli avevano finito di convergere?}
+Quasi: la maggior parte delle run ha usato quasi tutte le 300 epoche, con miglioramenti minimi. Il paper lo dice. Il budget è lo stesso per entrambi.
+
+\section{Componente avversaria}
+\dom{$\bigstar$ In che cosa il vostro AAE differisce da quello di Makhzani?}
+Lì il discriminatore lavora sul latente e impone un prior. Da noi lavora sulle finestre e distingue reali da ricostruite. Scelta motivata dallo score, che si calcola sulle ricostruzioni. È più vicino a GANomaly.
+
+\dom{E da GANomaly?}
+GANomaly ha anche un secondo encoder e usa come score la distanza tra latenti. Noi teniamo encoder e decoder dell'AE e l'MSE come score, per isolare l'effetto del termine avversario.
+
+\dom{$\bigstar$ Perché il discriminatore dovrebbe aiutare?}
+Vede come ``reali'' solo finestre normali, quindi spinge le ricostruzioni verso l'aspetto del normale. Su una finestra lenta la ricostruzione viene attirata verso il normale e si allontana dall'ingresso: l'errore cresce. È un'interpretazione coerente con i dati, non una prova.
+
+\dom{Avete qualche evidenza del meccanismo?}
+Sì, indiretta. Il normale non peggiora (0,0086 contro 0,0089). Il rapporto tra errore mediano del lento iniziale e del normale cresce con l'AAE su tutti i 5 seed, per esempio da 1,02 a 1,26 sul seed 17. Per dimostrarlo servirebbe un'ablation, per esempio variare $\ladv$ e misurare quel rapporto, o usare un discriminatore casuale.
+
+\dom{Il discriminatore potrebbe servire anche come score?}
+Sì, alcuni metodi lo fanno. L'abbiamo evitato: avremmo cambiato anche lo score, e il confronto non sarebbe più stato controllato.
+
+\dom{Perché la hinge loss?}
+Non satura come la cross-entropy con sigmoide, e smette di rafforzare il discriminatore sugli esempi già separati. Così il generatore conserva un gradiente utile.
+
+\dom{Che cosa fa la spectral normalisation?}
+Divide i pesi per il massimo valore singolare e limita la costante di Lipschitz: il punteggio non cambia troppo bruscamente e i gradienti restano controllati.
+
+\dom{Perché un discriminatore più lento? Di solito non si fa il contrario?}
+Non c'è una regola unica, e il paper lo dice. Il compito del discriminatore qui è facile: le ricostruzioni sono lisce. Rallentarlo evita che domini. In validation $f_D=0{,}1$ ha battuto $0{,}5$ in tutte e sei le coppie.
+
+\dom{$\bigstar$ $\ladv=0{,}0003$ è minuscolo. Conta davvero?}
+Vanno guardati i valori, non solo il peso. La ricostruzione vale circa 0,008 e il termine avversario circa $1{,}3$: moltiplicato per $0{,}0003$ fa $0{,}0004$, cioè circa il 5\% della ricostruzione. Debole, ma non trascurabile. E già 0,003 peggiora molto: rispetto alla configurazione scelta la PR-AUC di validation scende di oltre 0,1.
+
+\dom{0,0003 è il valore minimo provato. Non andava cercato più in basso?}
+Osservazione corretta: l'ottimo è al bordo della griglia e un valore minore potrebbe andare meglio. Con $\ladv\to0$ però si torna all'AE, quindi il guadagno deve sparire da qualche parte in mezzo. È un'estensione naturale.
+
+\dom{A che serve il warm-up se migliora solo da 0,898 a 0,903?}
+In media quasi nulla: la differenza è dentro la variabilità tra seed. L'abbiamo tenuto perché selezionato dalla regola prefissata. In teoria aiuta la stabilità: all'inizio le ricostruzioni sono così povere che il segnale avversario non è informativo.
+
+\dom{Se il discriminatore vince sempre, l'addestramento avversario è fallito?}
+No. Il termine resta positivo, quindi il discriminatore riconosce ancora le ricostruzioni, ma scende da 1,75 a 1,31. Non cerchiamo l'equilibrio di una GAN: ci basta un regolarizzatore.
+
+\dom{L'AAE ha più parametri. Il confronto è equo?}
+In uso i parametri sono gli stessi: 160\,277. I 53\,473 del discriminatore servono solo in training. Il costo maggiore è il tempo di addestramento, non la capacità del modello finale.
+
+\section{Risultati}
+\dom{$\bigstar$ Commentate la tabella principale.}
+L'AAE migliora ROC-AUC di 0,063 e PR-AUC di 0,043. Alla soglia scelta, la recall sale da 0,679 a 0,767 e la precision resta 0,71: troviamo più anomalie a parità di affidabilità degli allarmi. La deviazione standard scende in ogni metrica.
+
+\dom{$\bigstar$ In validation erano pari (0,902 e 0,903). Come spiegate il divario sul test?}\label{q:val}
+Quei numeri sono massimi scelti su griglie diverse, 18 e 12 configurazioni con 3 seed: sono ottimistici. Nell'AE pesa un seed che ha raggiunto 0,953; gli altri due si fermano a 0,858 e 0,893. Riaddestrando le configurazioni scelte con 5 seed, la PR-AUC di \emph{validation} è in media 0,852 per l'AE e 0,879 per l'AAE, e l'AAE vince su tutti i 5 seed anche lì. Validation e test sono quindi coerenti. Le griglie servono a \emph{scegliere}, i 5 seed finali a \emph{confrontare}.
+
+\dom{Il risultato è statisticamente significativo?}
+Con 5 coppie il test di Wilcoxon a due code non può scendere sotto $p=0{,}0625$, ed è il valore che otteniamo. Quindi: effetto concorde su tutti i seed, ma 5 coppie non bastano per dichiarare significatività al 5\% con quel test. Non l'abbiamo scritto nel paper. Inoltre i seed misurano la variabilità del training, non dei dati.
+
+\dom{Perché la deviazione standard è così alta?}
+I seed cambiano inizializzazione e ordine dei batch. La parte tardiva è sempre separata perfettamente; la variabilità viene dalla parte iniziale, dove piccole differenze di ricostruzione spostano molte finestre da una parte all'altra.
+
+\dom{L'AAE dà più falsi allarmi?}
+In media un po': il tasso di falsi positivi passa da 0,166 a 0,183, anche se sul seed 7 scende. È la contropartita della recall più alta alla soglia max-F1. La precision non cambia perché aumentano anche i veri positivi. La soglia si può spostare; la curva dell'AAE resta complessivamente migliore.
+
+\dom{$\bigstar$ Quante volte avete guardato il test?}\label{q:test}
+Dentro ogni pipeline il test non entra nella scelta. Durante lo sviluppo però abbiamo eseguito più pipeline complete e ne abbiamo visto i risultati, per esempio prima di allargare la griglia alla larghezza della rete. Quindi un piccolo adattamento indiretto al test è possibile. La nuova architettura vale per entrambi i modelli, ma solo una registrazione nuova, mai usata, eliminerebbe il dubbio.
+
+\dom{Perché il seed 7 per le figure?}
+È il migliore per entrambi i modelli (per ROC-AUC) ed è dichiarato. Le conclusioni si basano sulle medie dei 5 seed, non su quelle figure.
+
+\dom{$\bigstar$ Perché la parte tardiva si separa perfettamente?}
+Il rallentamento è più forte, 160 campioni per passo, e i segnali di moto sono più deboli. Scomponendo l'errore per gruppo di canali, circa l'85\% viene dai \emph{quaternioni}: sembra cambiare anche l'orientamento visto dai sensori, non solo la velocità. È un'anomalia facile, e lì AE e AAE sono equivalenti.
+
+\dom{Togliendo la parte facile, quanto vale il confronto?}
+Sulla sola parte iniziale la ROC-AUC media passa da 0,660 a 0,774: il divario è più grande che sul totale. Dice anche che il caso difficile è tutt'altro che risolto.
+
+\dom{Quanto vale un F1 di 0,74?}
+Va confrontato con chi dice sempre ``anomalo'': precision 0,37, recall 1, F1 0,54. Siamo sopra, ma non è un livello da impianto reale senza altri accorgimenti, come accumulare più finestre prima dell'allarme.
+
+\section{Valutazione}
+\dom{$\bigstar$ Perché queste metriche?}
+Due senza soglia, per la qualità dell'ordinamento: la ROC-AUC, indipendente dalla proporzione di anomalie, e la PR-AUC, sensibile ai falsi allarmi. Poi precision, recall e F1 alla soglia scelta, per il comportamento operativo. Niente accuracy, perché le classi sono sbilanciate.
+
+\dom{Che significa ROC-AUC 0,876?}
+Prese a caso una finestra lenta e una normale, in media nell'87,6\% dei casi quella lenta ha lo score più alto.
+
+\dom{Perché scegliere i modelli con la PR-AUC?}
+Penalizza le finestre normali con score alto quanto le anomalie, cioè i falsi allarmi tra i primi della lista.
+
+\dom{La PR-AUC di validation è confrontabile con quella di test?}
+Quasi: la frazione di anomalie è simile, 0,375 (590 su 1572) contro 0,370. Tra dataset con proporzioni diverse non lo sarebbe.
+
+\dom{$\bigstar$ Che cosa dice l'articolo di Kim et al. e come l'avete usato?}
+Che il point adjustment gonfia l'F1 al punto che uno score casuale sembra allo stato dell'arte, e che senza di esso molti metodi non superano un modello non addestrato. Abbiamo valutato finestra per finestra, senza aggiustamenti. \emph{Non} abbiamo riportato nel paper il confronto con il modello non addestrato che gli autori raccomandano.
+
+\dom{$\bigstar$ Avete confrontato con una baseline semplice?}\label{q:base}
+Nel paper no, ed è un limite. Lo abbiamo fatto dopo. Un AE non addestrato ha ROC-AUC 0,10, \emph{sotto} il caso: il suo score è in pratica l'energia dell'ingresso, e il lento ne ha meno. Una PCA a 32 componenti dà 0,51. Invece uno score che misura direttamente ``quanto poco si muove il robot'' arriva a 0,97, e a 0,98 sui soli giroscopi.
+
+\dom{$\bigstar$ Allora a che serve il vostro modello, se basta misurare il movimento?}
+Quello score incorpora la risposta: sa che l'anomalia è un rallentamento e in quale direzione guardare. Per costruzione non segnalerebbe un robot più veloce o con vibrazioni. Il nostro non fa ipotesi sul tipo di anomalia, ma attenzione: non abbiamo dati per dimostrare che le altre le rilevi. \emph{Se} l'unico obiettivo fosse questo rallentamento, la soluzione semplice sarebbe preferibile. La nostra domanda era se l'avversario migliora un autoencoder, e a quella il confronto risponde.
+
+\dom{La soglia usa anomalie etichettate. Realistico?}
+In parte: serve qualche esempio anomalo. Se mancasse, si userebbe un percentile degli errori normali, per esempio il 99\textsuperscript{o}, che controlla i falsi allarmi. Il codice lo prevede (\cod{calibrate_threshold}), ma i risultati del paper usano max-F1.
+
+\dom{Perché massimizzare proprio l'F1?}
+Bilancia precision e recall senza fissare un costo. In fabbrica si userebbero costi reali: un fermo inutile contro un guasto mancato.
+
+\section{Limiti e sviluppi}
+\dom{$\bigstar$ Quali sono i limiti principali?}
+Una sola registrazione anomala, un solo robot e un solo tipo di anomalia, uguale in validation e test; nessuna baseline semplice nel paper; meccanismo interpretato e non dimostrato; parte iniziale ancora difficile.
+
+\dom{Che cosa fareste con altri tre mesi?}
+Primo: baseline semplici e modello non addestrato. Secondo: più registrazioni e più tipi di anomalia, con un test mai visto. Terzo: forecasting e AAE sul latente, come scritto nel paper.
+
+\dom{Perché il forecasting dovrebbe andare meglio?}
+Predire il campione successivo obbliga a modellare il \emph{ritmo}: se il robot va più piano, la previsione corre avanti rispetto al segnale. Ricostruire una finestra già vista non richiede di conoscerne la velocità. È un'ipotesi da verificare: anche un segnale lento può essere facile da predire.
+
+\dom{Avete provato l'AAE sul latente?}
+Sì, in una fase precedente e con un'altra configurazione: ROC-AUC 0,810, PR-AUC 0,796. Non è confrontabile alla pari con i risultati finali, quindi nel paper è solo un lavoro futuro.
+
+\dom{Funzionerebbe su un altro robot?}
+Non così com'è: scaler, pesi e soglia dipendono da sensori e programma. Andrebbe riaddestrato sul normale di quel robot. La procedura invece si trasferisce.
+
+\dom{E in tempo reale?}
+Plausibile: 160 mila parametri sono pochi, e una finestra richiede 64 campioni di attesa. Non abbiamo misurato la latenza. Converrebbe confermare l'allarme su più finestre.
+
+\dom{Come spieghereste un allarme a un operatore?}
+Scomponendo l'errore per canale: si vede quale sensore contribuisce di più. La figura 8 mostra proprio i canali il cui errore cresce di più.
+
+\section{Codice e lavoro svolto}
+\dom{Come garantite la riproducibilità?}
+Configurazioni in YAML, seed fissati, split deterministico, checkpoint e tabelle nel repository, test automatici. Su GPU due run con lo stesso seed possono comunque differire: anche per questo riportiamo medie su più seed.
+
+\dom{Qual è stato il bug più istruttivo?}
+L'early stopping salvava un \emph{riferimento} ai pesi e non una copia: ripristinava l'ultima epoca invece della migliore. Risolto con \cod{copy.deepcopy} (\cod{src/models/training.py:245-247}).
+
+\dom{Dove sono stati addestrati i modelli?}
+Su GPU del cluster del Politecnico con SLURM; gli script sono in \cod{hpc/}. Ogni training dura circa due--tre minuti.
+
+\dom{$\bigstar$ Che cosa hai fatto tu, personalmente?}
+\textbf{Preparatela ognuno per sé}: due cose concrete con il file o la sezione, una decisione che hai preso e perché, una difficoltà risolta. La parte individuale vale circa il 30\% secondo le slide del corso. Ognuno deve però saper rispondere su tutto.
+
+\section{Teoria dietro il paper}
+\dom{AE, VAE, AAE: differenze?}
+L'AE non impone struttura al latente. Il VAE lo rende probabilistico con un termine KL verso un prior. L'AAE di Makhzani sostituisce la KL con un discriminatore.
+
+\dom{Che rapporto c'è tra AE e PCA?}
+Un AE lineare con MSE trova lo stesso sottospazio della PCA. Le non linearità gli permettono di seguire manifold curvi.
+
+\dom{Che cosa vuol dire che una funzione è Lipschitz, e perché vi interessa?}
+Che l'uscita non può cambiare più di $K$ volte quanto cambia l'ingresso. Un discriminatore senza questo limite può diventare ripidissimo e dare gradienti inutili; la spectral normalisation lo evita portando a 1 il massimo valore singolare di ogni matrice di pesi.
+
+\dom{Che cos'è un quaternione?}
+Quattro numeri di norma 1 che descrivono un orientamento nello spazio, senza le singolarità degli angoli di Eulero. Attenzione: $q$ e $-q$ sono la stessa rotazione.
+
+\dom{Perché Spearman e non Pearson?}
+Spearman lavora sui ranghi: coglie ogni relazione monotona, anche non lineare, ed è robusto agli estremi. Pearson misura solo il legame lineare. Nessuno dei due vede una relazione a U.
+
+\dom{Come funziona Adam?}
+Tiene una media mobile del gradiente e una del suo quadrato, e divide la prima per la radice della seconda: ogni parametro ha un passo adattato. Per il discriminatore $\beta_1=0{,}5$, cioè meno inerzia, utile in un gioco in cui la direzione giusta cambia.
+
+\dom{Overfitting: come lo riconoscete e lo evitate?}
+Errore di training che scende mentre quello di validation sale. Da noi: bottleneck, weight decay, early stopping e ripristino dei pesi migliori.
+
+\dom{Bias e varianza nel vostro caso?}
+Una rete troppo stretta ha bias alto: non rappresenta il normale. La varianza si vede nella dispersione tra seed, che con l'AAE scende da 0,047 a 0,029 sulla ROC-AUC.
+
+\dom{Usereste data augmentation?}
+Con cautela: rumore e piccoli shift sì. Il time warping no, perché insegnerebbe al modello che la lentezza è normale.
+
+\dom{Perché una grid search e non una ricerca bayesiana?}
+Pochi iperparametri e pochi valori: la griglia è gestibile, esaustiva e mostra l'effetto di ciascuno. Con spazi più grandi converrebbero random search o metodi bayesiani.
+
+\dom{Isolation Forest o One-Class SVM sarebbero state alternative?}
+Sì, come baseline su feature estratte dalle finestre. Non modellano il tempo da sole, quindi la qualità dipende dalle feature. Non le abbiamo provate.
+
+\section{Se non sapete rispondere}
+\begin{itemize}
+\item ``Non l'abbiamo misurato. Mi aspetterei\ldots{} perché\ldots, e lo verificherei così\ldots''
+\item Non inventate numeri: un limite riconosciuto con lucidità vale più di una scusa.
+\item Distinguete sempre \emph{misurato} (tabelle), \emph{osservato} (figure, un seed) e \emph{ipotizzato} (meccanismo).
+\end{itemize}
+\end{document}

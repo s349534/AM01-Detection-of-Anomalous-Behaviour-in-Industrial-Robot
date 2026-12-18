@@ -1,0 +1,26 @@
+% Preambolo condiviso dai documenti di studio (pdflatex)
+\documentclass[10.5pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[italian]{babel}
+\usepackage{lmodern,microtype}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,fancyhdr}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+\definecolor{blu}{HTML}{1F4E79}\definecolor{verde}{HTML}{2E6B3E}\definecolor{rosso}{HTML}{9C2F2F}
+\setlist{itemsep=2pt,topsep=3pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\emergencystretch=2em
+\newcommand{\X}{\mathbf{X}}\newcommand{\Xh}{\hat{\mathbf{X}}}\newcommand{\z}{\mathbf{z}}
+\newcommand{\ladv}{\lambda_{\text{adv}}}
+\DeclareUrlCommand\cod{\urlstyle{tt}}
+\newtcolorbox{dire}{breakable,colback=verde!5,colframe=verde,boxrule=0pt,leftrule=3pt,arc=0pt,title={Da saper dire},fonttitle=\bfseries\small,coltitle=verde,colbacktitle=verde!5,attach title to upper,after title={\par}}
+\newtcolorbox{occhio}{breakable,colback=rosso!5,colframe=rosso,boxrule=0pt,leftrule=3pt,arc=0pt,title={Attenzione},fonttitle=\bfseries\small,coltitle=rosso,colbacktitle=rosso!5,attach title to upper,after title={\par}}
+\newtcolorbox{fuori}{breakable,colback=blu!5,colframe=blu,boxrule=0pt,leftrule=3pt,arc=0pt,title={Non è nel paper},fonttitle=\bfseries\small,coltitle=blu,colbacktitle=blu!5,attach title to upper,after title={\par}}
+\newcounter{dom}
+\newcommand{\dom}[1]{\par\medskip\refstepcounter{dom}\textbf{\textcolor{blu}{D\thedom.} #1}\par\nopagebreak}
+\newcommand{\titolo}[2]{\begin{center}{\LARGE\bfseries\textcolor{blu}{#1}}\\[4pt]{\large #2}\\[2pt]{\small AM01, Machine Learning in Applications. Orale del 23 dicembre 2026}\end{center}\medskip
+\pagestyle{fancy}\fancyhf{}\lhead{\small #1}\rhead{\small AM01}\cfoot{\thepage}}

@@ -1,0 +1,93 @@
+\input{comune.tex}
+\geometry{margin=1.5cm}
+\setlength{\parskip}{3pt}
+\begin{document}\small
+\titolo{5. Scheda di ripasso}{I numeri e le frasi da avere in testa la mattina dell'esame}
+\textbf{In una frase.} A parità di architettura, dati, score e soglia, un termine avversario \emph{debole} sulle ricostruzioni migliora un autoencoder convoluzionale su tutti i 5 seed, e il guadagno viene dal rallentamento lieve.
+
+\begin{center}\begin{tabular}{lccccc}\toprule
+Test, 5 seed & ROC-AUC & PR-AUC & Precision & Recall & F1\\\midrule
+AE & 0,813 $\pm$ 0,047 & 0,809 $\pm$ 0,037 & 0,712 $\pm$ 0,078 & 0,679 $\pm$ 0,059 & 0,693 $\pm$ 0,051\\
+AAE & \textbf{0,876} $\pm$ 0,029 & \textbf{0,852} $\pm$ 0,028 & 0,715 $\pm$ 0,054 & \textbf{0,767} $\pm$ 0,032 & \textbf{0,739} $\pm$ 0,035\\
+Differenza & $+0{,}063$ & $+0{,}043$ & $\approx0$ & $+0{,}088$ & $+0{,}046$\\
+Riferimento & 0,5 (caso) & 0,37 (caso) & \multicolumn{3}{c}{sempre ``anomalo'': 0,37 / 1 / 0,54}\\\bottomrule
+\end{tabular}\end{center}
+
+\begin{minipage}[t]{.485\textwidth}
+\textbf{Dati}
+\begin{itemize}
+\item 233\,792 campioni normali, 41\,538 lenti
+\item 85 canali $=8+7\times11$
+\item Passo mediano: 100 / 120 / 160 campioni
+\item Cambio a 22\,528 ($=22\times1024$)
+\item Chunk 1024, guard band $W$; 70/15/15 e 50/50
+\item Finestre: 9324 train; 982+590 val; 952+560 test
+\item Stride $W/4$ training, $W/2$ valutazione
+\item Min-max $[-1,1]$ sul solo training, poi clipping
+\end{itemize}
+\textbf{AE}
+\begin{itemize}
+\item $85\times64\to32\times16\to85\times64$ ($\approx10{,}6\times$)
+\item Filtri 128-64-32, kernel 5-3-3, due pooling, $\tanh$
+\item 160\,277 parametri; campo recettivo 20
+\item Adam $10^{-3}$, batch 256, 300 epoche, weight decay $10^{-4}$, clipping 1
+\item Early stopping: 25 epoche, $10^{-5}$, validation normale
+\end{itemize}
+\end{minipage}\hfill
+\begin{minipage}[t]{.485\textwidth}
+\textbf{AAE}
+\begin{itemize}
+\item Discriminatore su $\X$ contro $\Xh$: 53\,473 parametri, solo in training
+\item Hinge, spectral norm, LeakyReLU 0,2
+\item $\ladv=0{,}0003$, $f_D=0{,}1$, warm-up 20
+\end{itemize}
+\textbf{Validazione} (PR-AUC, 3 seed)
+\begin{itemize}
+\item 18 configurazioni AE (più $W=128$ prima), 12 AAE
+\item Migliori: 0,902 $\pm$ 0,048 e 0,903 $\pm$ 0,022
+\item Con i 5 seed finali: 0,852 e 0,879
+\end{itemize}
+\textbf{Analisi}
+\begin{itemize}
+\item Errore di validation sul normale: 0,0086 e 0,0089
+\item Termine avversario: 1,75 $\to$ 1,31
+\item Parte tardiva (252 su 560): AUC 1 per entrambi
+\item Parte iniziale: AUC 0,660 $\to$ 0,774
+\item Seed 7, iniziali sopra soglia: 51\% $\to$ 60\%
+\item Guadagno ROC: da 0,040 (seed 5) a 0,098 (seed 17)
+\end{itemize}
+\end{minipage}
+
+\medskip\textbf{Formule}
+\[s(\X)=\tfrac{1}{CW}\|\X-\Xh\|_F^2\qquad \mathcal{L}_D=\overline{\max(0,1-D(\X))}+\overline{\max(0,1+D(\Xh))}\qquad \mathcal{L}_G=\mathcal{L}_{rec}-\ladv\,\overline{D(\Xh)}\]
+\[F1=\tfrac{2PR}{P+R}\qquad AP=\sum_n(R_n-R_{n-1})P_n\qquad \text{ROC-AUC}=P(s_{anom}>s_{norm})\qquad \text{param. Conv1d}=C_{in}C_{out}k+C_{out}\]
+
+\begin{minipage}[t]{.4\textwidth}
+\textbf{Cinque barriere contro il leakage}
+\begin{enumerate}
+\item chunk interi e guard band
+\item scaler solo sul training
+\item etichetta rimossa
+\item iperparametri in validation
+\item soglia in validation
+\end{enumerate}
+\end{minipage}\hfill
+\begin{minipage}[t]{.57\textwidth}
+\textbf{Da non dire}
+\begin{itemize}
+\item ``È unsupervised'': training solo sul normale, etichette in validation
+\item ``È significativo'': è concorde su 5 seed
+\item ``Abbiamo dimostrato il meccanismo'': è un'interpretazione
+\item ``È l'AAE di Makhzani'': il discriminatore è sui dati
+\item ``Serve per forza una rete'': misurare il movimento dà 0,97
+\end{itemize}
+\end{minipage}
+
+\medskip\textbf{Le quattro domande cattive, in una riga}
+\begin{itemize}
+\item \emph{Pari in validation?} Massimi di griglia; con 5 seed l'AAE vince anche in validation.
+\item \emph{Baseline banale?} Non nel paper; misurare il movimento fa meglio, ma presuppone di conoscere il tipo di anomalia.
+\item \emph{Test mai visto?} Mai usato per scegliere nella pipeline; visto tra una pipeline e l'altra.
+\item \emph{Significatività?} 5 vittorie su 5; con 5 coppie Wilcoxon a due code non scende sotto 0,0625.
+\end{itemize}
+\end{document}
